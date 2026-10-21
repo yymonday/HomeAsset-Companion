@@ -102,3 +102,78 @@ test('legacy card overrides are only cleared by an explicit card-config action',
   assert.ok(source.includes('移到暂存区，不永久删除'));
   assert.ok(source.includes('this.model.pending') && source.includes('放弃草稿并关闭'));
 });
+
+test('HTTP image drafts work without randomUUID and keep a stable id across retries',async()=>{
+  const local=runtime({crypto:{getRandomValues:require('node:crypto').webcrypto.getRandomValues.bind(require('node:crypto').webcrypto)}});
+  const calls=[];
+  const draft=new local.DcImageDraft('sensor.http',async body=>{calls.push(body);if(calls.length===1)throw Error('retry');return {success:true};});
+  draft.stage('main','upload',file());
+  const first=draft.pending.request_id;
+  assert.match(first,/^[a-zA-Z0-9-]{16,100}$/);
+  await assert.rejects(draft.save(),/retry/);await draft.save();
+  assert.equal(calls[0].get('request_id'),calls[1].get('request_id'));
+  draft.stage('main','remove');assert.notEqual(draft.pending.request_id,first);
+});
+
+test('older WebViews without crypto still create distinct non-authentication request ids',()=>{
+  const local=runtime({crypto:undefined,Date:{now:()=>1000},Math:{random:()=>0.5}});
+  const ids=new Set();
+  const draft=new local.DcImageDraft('sensor.http',()=>{});
+  for(let n=0;n<50;n++){draft.stage('main','remove');ids.add(draft.pending.request_id);}
+  assert.equal(ids.size,50);
+  for(const id of ids)assert.match(id,/^[a-zA-Z0-9-]{16,100}$/);
+});
+
+test('image requests use HA authenticated fetch for expired-token refresh and multipart',async()=>{
+  let received;let refreshed=0;
+  const local=runtime({fetch:async()=>{throw Error('must not bypass HA fetch');}});
+  const hass={auth:{expired:true},async fetchWithAuth(path,options){
+    assert.equal(this,hass);refreshed++;received={path,options};
+    return {ok:true,status:200,json:async()=>({success:true})};
+  }};
+  const body=new FormData();body.append('file',file());
+  await local.dcImageRequest(hass,'/api/device_companion/images',{body});
+  assert.equal(refreshed,1);assert.equal(received.options.body,body);
+  assert.equal(received.options.headers['Content-Type'],undefined);
+  assert.ok(received.options.signal instanceof AbortSignal);
+});
+
+test('401 without JSON is an auth error and does not discard an upload draft',async()=>{
+  const local=runtime({fetch:async()=>({ok:false,status:401,json:async()=>{throw Error('private server response');}})});
+  const draft=new local.DcImageDraft('sensor.http',body=>local.dcImageRequest({auth:{accessToken:'fixture'}},'/test',{body}));
+  draft.stage('main','upload',file());const pending=draft.pending;
+  await assert.rejects(draft.save(),error=>/登录已失效/.test(error.message)&&!error.message.includes('服务器未返回'));
+  assert.equal(draft.pending,pending);
+});
+
+test('fallback auth refreshes before sending and refresh failures never expose credentials',async()=>{
+  const calls=[];
+  const local=runtime({fetch:async(path,options)=>{calls.push(options);return {ok:true,status:200,json:async()=>({})};}});
+  const auth={expired:true,accessToken:'expired fixture',async refreshAccessToken(){this.accessToken='fresh fixture';this.expired=false;}};
+  await local.dcImageRequest({auth},'/test');
+  assert.equal(calls[0].headers.Authorization,'Bearer fresh fixture');
+  const broken={expired:true,accessToken:'secret token',refreshAccessToken:async()=>{throw Error('secret token');}};
+  await assert.rejects(local.dcImageRequest({auth:broken},'/test'),error=>/登录已失效/.test(error.message)&&!error.message.includes('secret'));
+  assert.equal(calls.length,1);
+});
+
+test('HA authentication errors are sanitized without bypassing authenticated fetch',async()=>{
+  let rawCalls=0;
+  const local=runtime({fetch:async()=>{rawCalls++;}});
+  const hass={fetchWithAuth:async()=>{throw Error('private authentication detail');}};
+  await assert.rejects(local.dcImageRequest(hass,'/test'),error=>/登录已失效/.test(error.message)&&!error.message.includes('private'));
+  assert.equal(rawCalls,0);
+});
+
+test('the existing deadline also bounds an authenticated helper stuck refreshing tokens',async()=>{
+  let abort;let cleared=0;
+  const local=runtime({setTimeout:fn=>{abort=fn;return 7;},clearTimeout:id=>{assert.equal(id,7);cleared++;}});
+  const result=local.dcImageRequest({fetchWithAuth:()=>new Promise(()=>{})},'/test').then(()=> 'success',error=>error.message);
+  abort();
+  let deadline;
+  try {
+    const message=await Promise.race([result,new Promise(resolve=>{deadline=setTimeout(()=>resolve('still waiting'),100);})]);
+    assert.match(message,/网络中断或超时/);
+    assert.equal(cleared,1);
+  } finally {clearTimeout(deadline);}
+});

@@ -135,6 +135,94 @@ def fields(flow):
     return {key.schema for key in flow["data_schema"].schema}
 
 
+def frontend_initial_values(schema):
+    """Model HA's serialized initial-data contract, not a native browser render.
+
+    HA checks the outer default before recursing into an expandable section:
+    frontend/src/components/ha-form/compute-initial-ha-form-data.ts.
+    """
+    result = {}
+    for field in schema:
+        suggested = field.get("description", {}).get("suggested_value")
+        if suggested is not None:
+            result[field["name"]] = deepcopy(suggested)
+        elif "default" in field:
+            result[field["name"]] = deepcopy(field["default"])
+        elif field.get("type") == "expandable":
+            result[field["name"]] = frontend_initial_values(field["schema"])
+    return result
+
+
+def serialized_initial_values(flow):
+    rendered = voluptuous_serialize.convert(
+        flow["data_schema"], custom_serializer=cv.custom_serializer
+    )
+    return frontend_initial_values(rendered)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("consumable", [False, True])
+@pytest.mark.parametrize("shown", [None, False, True])
+async def test_collapsed_child_section_initializes_saved_image_and_visibility(
+    hass, asset_entry, consumable, shown
+):
+    entry = asset_entry
+    key = "consumables_list" if consumable else "accessories_list"
+    options = deepcopy(dict(entry.options))
+    item = options[key][0]
+    item["image"] = "/local/device_companion/original.png"
+    if shown is not None:
+        item["show_on_card"] = shown
+    hass.config_entries.async_update_entry(entry, options=options)
+    await hass.async_block_till_done()
+    before = deepcopy(dict(entry.options))
+    flow = await child_action(hass, entry,
+        "edit_consumable_form" if consumable else "manage_acc_edit",
+        consumable=consumable)
+    initial = serialized_initial_values(flow)
+    assert initial["appearance"] == {
+        "image": item["image"], "show_on_card": True if shown is None else shown
+    }
+    # No expansion or switch click: submit the browser's initial values as-is.
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], initial)
+    assert result["reason"] == "settings_saved"
+    await hass.async_block_till_done()
+    expected = deepcopy(before)
+    expected[key][0]["show_on_card"] = True if shown is None else shown
+    assert entry.options == expected
+
+
+@pytest.mark.asyncio
+async def test_new_child_sections_have_explicit_visible_default(hass, asset_entry):
+    flow = await options_step(hass, asset_entry, "manage_acc_select")
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"selected_item":"ADD_NEW"})
+    assert serialized_initial_values(flow)["appearance"] == {"show_on_card": True}
+    hass.config_entries.options.async_abort(flow["flow_id"])
+    flow = await options_step(hass, asset_entry, "manage_consumables")
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id":"manage_consumable"})
+    assert serialized_initial_values(flow)["appearance"] == {"show_on_card": True}
+
+
+@pytest.mark.asyncio
+async def test_collapsed_main_section_initializes_existing_image(hass, asset_entry):
+    hass.config_entries.async_update_entry(asset_entry,
+        data={**asset_entry.data, "device_image":"/local/device_companion/main.png"})
+    await hass.async_block_till_done()
+    flow = await options_step(hass, asset_entry, "edit_basic")
+    assert serialized_initial_values(flow)["appearance"] == {
+        "device_image":"/local/device_companion/main.png"
+    }
+
+
+def test_native_menu_titles_do_not_require_description_placeholders():
+    base = Path(__file__).parents[1] / "custom_components/device_companion"
+    for file in (base / "strings.json", base / "translations/zh-Hans.json"):
+        steps = json.loads(file.read_text())["options"]["step"]
+        for key in ("accessory_actions", "consumable_actions"):
+            assert "{" not in steps[key]["title"]
+            assert "{item_name}" in steps[key]["description"]
+
+
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, True, False, "not a number"])
 def test_financial_box_rejects_invalid_values(value):
     with pytest.raises(vol.Invalid):
@@ -318,6 +406,7 @@ async def test_initial_device_consumable_flow_is_conditional_and_flattens_sectio
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"category":"生活家电"})
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"device_name":"净水器","purchase_date":"2026-10-01","total_price":1000,"has_consumable":True,"has_installment":False,"appearance":{"device_image":"/local/filter.png"}})
     assert fields(flow) == {"consumable_name","consumable_price","tracking_mode","appearance"}
+    assert serialized_initial_values(flow)["appearance"] == {"show_on_card": True}
     flow = await hass.config_entries.flow.async_configure(flow["flow_id"], {"consumable_name":"滤芯","consumable_price":50,"tracking_mode":TRACKING_MODE_SMART if smart else "manual"})
     assert len(hass.config_entries.async_entries("device_companion")) == 0
     result = await hass.config_entries.flow.async_configure(flow["flow_id"], {"start_date":"2026-10-01",**({"linked_entity":"sensor.life","auto_record_replacement":False} if smart else {"cycle":90})})

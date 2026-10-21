@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
+  <title>Synthetic image preview fixture</title>
+  <path fill="#176b87" d="M0 0h160v200H0z"/>
+  <path fill="#64ccc5" d="M160 0h160v200H160z"/>
+</svg>

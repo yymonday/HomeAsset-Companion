@@ -2,6 +2,21 @@
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const safeImage = value => /^(\/local\/|https?:\/\/)/.test(String(value || "").trim()) ? String(value).trim() : "";
 export const dcImageThumbnail = value => safeImage(value).replace(/(\/local\/device_companion\/dc_img_[0-9a-f]{32})_display\.webp(?=$|[?#])/, "$1_thumb.webp");
+let requestSequence = 0;
+function imageRequestId() {
+  const crypto = globalThis.crypto;
+  if (typeof crypto?.randomUUID === "function") return crypto.randomUUID();
+  // getRandomValues is available on LAN HTTP even when randomUUID is not.
+  if (typeof crypto?.getRandomValues === "function") {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, value => value.toString(16).padStart(2,"0")).join("");
+    return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+  }
+  // A deduplication key, never a credential or a server-side filename.
+  const randomPart = () => Math.random().toString(36).slice(2).padEnd(13,"0");
+  return `image-${Date.now().toString(36)}-${(++requestSequence).toString(36)}-${randomPart()}-${randomPart()}`;
+}
 const messages = {
   file_too_large:"图片不能超过 5 MB，请换一张较小的图片。", empty_file:"图片是空文件，请重新选择。",
   unsupported_image:"请选择 PNG、JPEG 或 WebP 图片。", invalid_image:"图片无法完整读取，请重新导出后再试。",
@@ -16,25 +31,59 @@ const messages = {
   invalid_request:"请求无法处理，请重新打开图片管理。",
 };
 export async function dcImageRequest(hass, path, {body, method = body ? "POST" : "GET"} = {}) {
-  const token = hass?.auth?.accessToken || hass?.auth?.data?.access_token;
-  if (!token) throw new Error("登录已失效，请刷新 Home Assistant 后重试。");
-  const headers = {Authorization:`Bearer ${token}`};
+  const loginError = () => new Error("登录已失效，当前草稿未保存。请重新登录后重试；如需刷新页面，刷新后需重新选择图片。");
+  const headers = {};
   if (body && !(body instanceof FormData)) { headers["Content-Type"] = "application/json"; body = JSON.stringify(body); }
   const controller = new AbortController();
+  let onAbort;
+  const aborted = new Promise((_,reject) => {
+    onAbort = () => { const error = new Error("request deadline"); error.name = "AbortError"; reject(error); };
+    controller.signal.addEventListener("abort",onAbort,{once:true});
+  });
   const timeout = setTimeout(() => controller.abort(), 45000);
   try {
-    const response = await fetch(path, {method, headers, body, signal:controller.signal});
+    const sending = (async () => {
+      if (typeof hass?.fetchWithAuth === "function") {
+        // HA refreshes expired access tokens, including Companion App auth.
+        try { return await hass.fetchWithAuth(path, {method, headers, body, signal:controller.signal}); }
+        catch (error) {
+          if (error?.name === "AbortError" || error instanceof TypeError) throw error;
+          throw loginError();
+        }
+      }
+      // Compatibility with older HA hosts and isolated test fixtures.
+      const auth = hass?.auth;
+      if (auth?.expired) {
+        if (typeof auth.refreshAccessToken !== "function") throw loginError();
+        try { await auth.refreshAccessToken(); }
+        catch (error) {
+          if (error?.name === "AbortError" || error instanceof TypeError) throw error;
+          throw loginError();
+        }
+      }
+      if (controller.signal.aborted) throw Object.assign(new Error("request deadline"),{name:"AbortError"});
+      const token = auth?.accessToken || auth?.data?.access_token;
+      if (!token) throw loginError();
+      headers.Authorization = `Bearer ${token}`;
+      return fetch(path, {method, headers, body, signal:controller.signal});
+    })();
+    // Token refresh itself may not accept a signal; still release the UI on time.
+    const response = await Promise.race([sending,aborted]);
+    // HA may return a plain-text 401. Do not hide it behind a JSON error.
+    if (response.status === 401) throw loginError();
     let result;
-    try { result = await response.json(); } catch { throw new Error("服务器未返回有效结果，草稿已保留，请重试确认。"); }
+    try { result = await response.json(); } catch (error) {
+      if (error?.name === "AbortError") throw error;
+      throw new Error("服务器未返回有效结果，草稿已保留，请重试确认。");
+    }
     if (!response.ok || (method === "POST" && result?.success !== true)) {
-      if (response.status === 401) throw new Error("登录已失效，请刷新 Home Assistant 后重试。");
       const error = new Error(messages[result?.error] || "操作未完成，草稿已保留，请重试。"); error.code = result?.error; throw error;
     }
     return result;
   } catch (error) {
-    if (error.name === "AbortError" || error instanceof TypeError) throw new Error("网络中断或超时，结果尚未确认。请保持原草稿重试，不会重复上传绑定。");
+    if (error?.name === "AbortError" || error instanceof TypeError) throw new Error("网络中断或超时，结果尚未确认。请保持原草稿重试，不会重复上传绑定。");
     throw error;
-  } finally { clearTimeout(timeout); }
+  } finally { clearTimeout(timeout); controller.signal.removeEventListener("abort",onAbort); }
 }
 
 export class DcImageDraft {
@@ -46,7 +95,7 @@ export class DcImageDraft {
       if (fileOrUrl.size > 5 * 1024 * 1024) throw new Error(messages.file_too_large);
       if (fileOrUrl.type && !["image/png","image/jpeg","image/webp"].includes(fileOrUrl.type)) throw new Error(messages.unsupported_image);
     }
-    this.pending = Object.freeze({entity_id:this.entityId, target, operation, fileOrUrl, expected_revision:revision, request_id:crypto.randomUUID()});
+    this.pending = Object.freeze({entity_id:this.entityId, target, operation, fileOrUrl, expected_revision:revision, request_id:imageRequestId()});
     return true;
   }
   cancel() { if (!this.busy) this.pending = null; }

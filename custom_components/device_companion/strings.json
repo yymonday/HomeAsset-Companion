@@ -389,8 +389,8 @@
         }
       },
       "accessory_actions": {
-        "title": "管理 {item_name}",
-        "description": "资料、付款和状态分别管理。只想减少展示，可在「基础资料」的「图片与卡片显示」中隐藏此项目。",
+        "title": "管理附属项目",
+        "description": "当前项目：{item_name}。资料、付款和状态分别管理。只想减少展示，可在「基础资料」的「图片与卡片显示」中隐藏此项目。",
         "menu_options": {
           "manage_acc_edit": "修改基础资料",
           "manage_perk_edit": "修改基础资料",
@@ -415,8 +415,8 @@
         }
       },
       "consumable_actions": {
-        "title": "管理 {item_name}",
-        "description": "修改资料不会重置累计投入和更换记录。实际换新请回到详情卡登记。",
+        "title": "管理耗材",
+        "description": "当前耗材：{item_name}。修改资料不会重置累计投入和更换记录。实际换新请回到详情卡登记。",
         "menu_options": {
           "edit_consumable_form": "修改基础资料与显示",
           "consumable_tracking": "设置追踪方式",

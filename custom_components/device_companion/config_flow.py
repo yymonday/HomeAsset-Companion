@@ -125,6 +125,14 @@ def _appearance(current, *, image_key="image", child=False):
     return section(vol.Schema(fields), {"collapsed": True})
 
 
+def _appearance_defaults(current, *, image_key="image", child=False):
+    """HA uses an outer section default instead of its children's defaults."""
+    values = {image_key: current[image_key]} if image_key in current else {}
+    if child:
+        values["show_on_card"] = current.get("show_on_card", True)
+    return values
+
+
 def _default_options() -> dict[str, Any]:
     options: dict[str, Any] = {
         CONF_SCHEMA_VERSION: 2,
@@ -477,7 +485,7 @@ class DeviceCompanionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         )
                     ),
                     vol.Required(CONF_CONSUMABLE_PRICE, default=0.0): _number(),
-                    vol.Required("appearance", default={}): _appearance({}, child=True),
+                    vol.Required("appearance", default=_appearance_defaults({}, child=True)): _appearance({}, child=True),
                 }
             ),
             last_step=False,
@@ -709,7 +717,7 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
                     default=safe_float(data.get(CONF_TOTAL_PRICE)),
                 )
             ] = _number()
-            schema[vol.Required("appearance", default={})] = _appearance(data, image_key=CONF_DEVICE_IMAGE)
+            schema[vol.Required("appearance", default=_appearance_defaults(data, image_key=CONF_DEVICE_IMAGE))] = _appearance(data, image_key=CONF_DEVICE_IMAGE)
 
         if kind == KIND_SERVICE:
             schema[vol.Optional("expiry_reminders", default=options.get("expiry_reminders", False))] = bool
@@ -962,7 +970,7 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required(
                 "purchase_date", default=current.get("purchase_date", str(today_local()))
             ): selector.DateSelector(),
-            vol.Required("appearance", default={}): _appearance(current, child=True),
+            vol.Required("appearance", default=_appearance_defaults(current, child=True)): _appearance(current, child=True),
         }
         if kind == KIND_SERVICE:
             schema[vol.Optional(CONF_FOLLOW_MAIN_RENEWAL, default=current.get(CONF_FOLLOW_MAIN_RENEWAL, True))] = bool
@@ -1094,7 +1102,7 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required(
                 f"{prefix}price", default=safe_float(current.get("price"))
             ): _number(),
-            vol.Required("appearance", default={}): _appearance(current, child=True),
+            vol.Required("appearance", default=_appearance_defaults(current, child=True)): _appearance(current, child=True),
         }
         if add:
             schema[vol.Required("tracking_mode", default=TRACKING_MODE_MANUAL)] = selector.SelectSelector(
