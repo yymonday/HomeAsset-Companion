@@ -1,7 +1,7 @@
 import { dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
 
 /**
- * HomeAsset Companion Detail Card v1.4.1b2
+ * HomeAsset Companion Detail Card v1.5.0
  * Compatible with legacy V153 entities and the V2 lifecycle schema.
  */
 
@@ -947,6 +947,6 @@ if (!window.customCards.some((card) => card.type === "device-companion-card")) {
     type: "device-companion-card",
     name: "HomeAsset Companion 详情卡",
     preview: true,
-    description: "v1.4.1b2：赠送权益随主服务续订，支持单独同步与独立期限。"
+    description: "v1.5.0：赠送权益随主服务续订，支持单独同步与独立期限。"
   });
 }
