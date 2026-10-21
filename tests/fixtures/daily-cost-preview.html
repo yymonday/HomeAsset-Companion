@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeAsset 日均节点本地验证</title>
+<style>
+  :root{color-scheme:light;--card-background-color:#fff;--primary-text-color:#222;--secondary-text-color:#666;--secondary-background-color:#f1f2f4;--primary-color:#9013fe}
+  :root.dark{color-scheme:dark;--card-background-color:#202124;--primary-text-color:#e8e8e8;--secondary-text-color:#b8b8b8;--secondary-background-color:#303134}
+  *{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:var(--primary-text-color);font:16px/1.6 system-ui}html.dark body{background:#141516}
+  main{width:min(1000px,calc(100% - 32px));margin:24px auto}h1{font-size:22px;margin:0}h2{font-size:16px;margin:20px 0 12px}p{margin:8px 0 16px;font-size:14px;color:var(--secondary-text-color)}
+  nav{display:flex;gap:8px;flex-wrap:wrap}nav button{font:inherit;font-size:14px;padding:8px 12px;min-height:44px;border-radius:8px;border:1px solid #aaa;background:var(--card-background-color);color:inherit;cursor:pointer}
+  nav button:focus-visible{outline:3px solid var(--primary-color);outline-offset:2px}nav button:disabled{opacity:0.5;cursor:default}
+  .stage{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:28px;align-items:start}
+  @media(max-width:760px){main{width:calc(100% - 24px);margin:16px auto}.stage{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+  <h1>日均详情 · 闲置节点</h1>
+  <p>仅本地模拟，不连接真实 HA。先转闲置，再经过 30 天，查看当前日均继续变化、当时日均保持不变。</p>
+  <nav><button id="idle">模拟转闲置</button><button id="later">模拟经过 30 天</button><button id="active">模拟恢复使用</button><button id="legacy">查看旧闲置数据</button><button id="reset">重置示例</button><button id="theme">切换明暗主题</button></nav>
+  <div class="stage"><section><h2>独立小卡片 · 不增加节点行</h2><device-companion-compact-card id="small"></device-companion-compact-card><p id="result" role="status"></p></section><section><h2>原详情卡 · 展开日均详情</h2><device-companion-card id="original"></device-companion-card></section></div>
+</main>
+<script type="module">
+  import '/custom_components/device_companion/frontend/device-companion-compact-card.js';
+  // Synthetic harness icon geometry only; HA supplies its own ha-icon.
+  const paths={close:'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',right:'M8.59,16.59L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.59Z',device:'M17,1H7A2,2 0 0,0 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3A2,2 0 0,0 17,1M17,19H7V5H17V19M13,22H11V20H13V22Z'};
+  if(!customElements.get('ha-icon'))customElements.define('ha-icon',class extends HTMLElement{static observedAttributes=['icon'];connectedCallback(){this.draw()}attributeChangedCallback(){this.draw()}draw(){const value=this.getAttribute('icon')||'';const key=value.includes('close')?'close':value.includes('chevron')?'right':'device';if(!this.shadowRoot)this.attachShadow({mode:'open'});this.shadowRoot.innerHTML=`<style>:host{display:inline-flex;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);vertical-align:middle}svg{width:100%;height:100%;fill:currentColor}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"></path></svg>`;}});
+  const base={integration_domain:'device_companion',kind:'asset',category:'数码产品',friendly_name:'示例手机 · 512G',today:'2026-10-21',purchase_date:'2026-07-13',status:'active',stored_status:'active',status_label:'正常使用',historical_daily_cost:120,historical_monthly_cost:3652.5,current_monthly_cost:0,main_net_investment:12000,net_investment:12000,gross_investment:12000,accessories_list:[],consumables_list:[],badges:[]};
+  let days=100,attrs={...base},history=[];
+  const states={'sensor.phone':{state:String(days),attributes:attrs}};
+  const hass={states,callService:async()=>{throw new Error('本地模拟不执行真实服务。')}};
+  const small=document.querySelector('#small'),original=document.querySelector('#original');
+  for(const card of [small,original])card.setConfig({entity:'sensor.phone'});
+  function render(){states['sensor.phone']={state:String(days),attributes:attrs};small.hass=hass;original.hass=hass;document.querySelector('#idle').disabled=attrs.status==='idle';document.querySelector('#active').disabled=attrs.status==='active';document.querySelector('#result').textContent=`模拟日期 ${attrs.today}；当前日均 ￥${attrs.historical_daily_cost.toFixed(2)}；真实写入 0 次。`;}
+  function transition(status){if(status===attrs.status)return;const previous=attrs.status;if(previous==='idle'&&!history.some(node=>node.to_status==='idle'&&node.changed_at===attrs.status_changed_at))history=[...history,{id:crypto.randomUUID(),changed_at:attrs.status_changed_at||'',from_status:null,to_status:'idle',historical_daily_cost:null,legacy:true}];history=[...history,{id:crypto.randomUUID(),changed_at:attrs.today,from_status:previous,to_status:status,historical_daily_cost:attrs.historical_daily_cost}];attrs={...attrs,status,stored_status:status,status_label:status==='idle'?'闲置持有':'正常使用',status_changed_at:attrs.today,lifecycle_cost_history:history};render();}
+  document.querySelector('#idle').onclick=()=>transition('idle');
+  document.querySelector('#active').onclick=()=>transition('active');
+  document.querySelector('#later').onclick=()=>{days+=30;const day=new Date(`${attrs.today}T00:00:00Z`);day.setUTCDate(day.getUTCDate()+30);const daily=Math.round(12000/days*100)/100;attrs={...attrs,today:day.toISOString().slice(0,10),historical_daily_cost:daily,historical_monthly_cost:Math.round(daily*30.4375*100)/100};render();};
+  document.querySelector('#legacy').onclick=()=>{days=130;history=[];attrs={...base,today:'2026-11-20',status:'idle',stored_status:'idle',status_label:'闲置持有',status_changed_at:'2026-10-01',historical_daily_cost:92.31,historical_monthly_cost:2809.69};render();};
+  document.querySelector('#reset').onclick=()=>{days=100;history=[];attrs={...base};render();};
+  document.querySelector('#theme').onclick=()=>{document.documentElement.classList.toggle('dark');render();};
+  render();
+</script>
+</html>

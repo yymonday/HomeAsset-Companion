@@ -15,9 +15,17 @@
           "device_name": "名称",
           "purchase_date": "购入日期",
           "total_price": "主体购入金额",
-          "device_image": "主图地址（可选）",
           "has_installment": "包含分期",
           "has_consumable": "包含耗材"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片（可选）",
+            "description": "不填图片时沿用分类图标。",
+            "data": {
+              "device_image": "主图地址"
+            }
+          }
         }
       },
       "setup_service": {
@@ -40,8 +48,16 @@
           "purchase_date": "纪念日或购入日",
           "total_price": "购入金额或计价基数",
           "anniversary_name": "纪念日名称",
-          "is_wearing": "正在随身佩戴",
-          "device_image": "主图地址（可选）"
+          "is_wearing": "正在随身佩戴"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片（可选）",
+            "description": "不填图片时沿用分类图标。",
+            "data": {
+              "device_image": "主图地址"
+            }
+          }
         }
       },
       "setup_event": {
@@ -61,17 +77,39 @@
         }
       },
       "consumable_step": {
-        "title": "设置首个耗材",
-        "description": "智能模式必须关联实体；默认只提醒更换，不自动记账。",
+        "title": "录入首个耗材",
+        "description": "先填写名称、费用和追踪方式。下一步只显示对应设置；名称留空可跳过。",
         "data": {
           "consumable_name": "耗材名称（留空跳过）",
-          "tracking_mode": "追踪方式",
-          "linked_entity": "关联实体",
           "consumable_price": "默认更换费用",
-          "consumable_cycle": "理论周期（天）",
-          "consumable_start_date": "当前耗材启用日",
-          "auto_record_replacement": "检测到复位后自动记账",
-          "consumable_image": "图片地址"
+          "tracking_mode": "追踪方式"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        }
+      },
+      "first_consumable_manual": {
+        "title": "设置手动周期",
+        "description": "手动周期只按启用日和天数估算。更换时请在详情卡中登记，不会自动增加费用。",
+        "data": {
+          "start_date": "当前耗材启用日",
+          "cycle": "更换周期（天）"
+        }
+      },
+      "first_consumable_smart": {
+        "title": "设置关联实体",
+        "description": "读取所选实体的余量；默认仅提示更换。只有启用自动记账时，检测到复位才会按默认费用登记。",
+        "data": {
+          "start_date": "当前耗材启用日",
+          "linked_entity": "关联余量或更换提示实体",
+          "auto_record_replacement": "检测到复位后自动记账"
         }
       }
     },
@@ -88,12 +126,12 @@
         "title": "陪伴记录设置",
         "menu_options": {
           "edit_basic": "修改基础资料",
+          "edit_payment": "付款与分期",
           "manage_acc_select": "管理配件",
           "manage_perk_select": "管理附加权益",
           "manage_mem_select": "管理纪念单品",
-          "edit_consumable_select": "修改或删除耗材",
-          "manage_consumable": "添加耗材",
-          "manage_lifecycle": "设置生命周期状态"
+          "manage_consumables": "管理耗材",
+          "manage_lifecycle": "变更生命周期状态"
         }
       },
       "edit_basic": {
@@ -113,12 +151,17 @@
           "story": "背后故事",
           "location": "存放位置",
           "is_wearing": "正在佩戴",
-          "linked_price_entity": "参考价格实体",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用"
+          "linked_price_entity": "参考价格实体"
+        },
+        "description": "只修改本页资料。分期付款和结清信息在「付款与分期」管理；名称或图片修改不会清空历史费用。",
+        "sections": {
+          "appearance": {
+            "name": "图片（可选）",
+            "description": "不填图片时沿用分类图标。",
+            "data": {
+              "device_image": "主图地址"
+            }
+          }
         }
       },
       "manage_acc_select": {
@@ -143,117 +186,120 @@
         "title": "添加配件",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
+          "price": "购入金额或价值",
           "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "独立到期日（可选）",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "is_installment": "分期付款"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
       },
       "manage_acc_edit": {
         "title": "编辑配件",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
-          "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "独立到期日（可选）",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "price": "购入金额或价值",
+          "purchase_date": "购入或生效日期"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
       },
       "manage_perk_add": {
         "title": "添加权益",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
+          "price": "标称权益价值",
           "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "本次到期日（可选）",
-          "follow_main_renewal": "主服务续订时自动续订此权益",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "follow_main_renewal": "跟随主服务续订"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "跟随主服务续订时保留已有明确期限；关闭跟随后，下一步单独设置到期日。"
       },
       "manage_perk_edit": {
         "title": "编辑权益",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
+          "price": "标称权益价值",
           "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "本次到期日（可选）",
-          "follow_main_renewal": "主服务续订时自动续订此权益",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "follow_main_renewal": "跟随主服务续订"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "跟随主服务续订时保留已有明确期限；关闭跟随后，下一步单独设置到期日。"
       },
       "manage_mem_add": {
         "title": "添加纪念单品",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
+          "price": "购入金额或价值",
           "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "独立到期日（可选）",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "is_wearing": "正在佩戴或随身携带"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
       },
       "manage_mem_edit": {
         "title": "编辑纪念单品",
         "data": {
           "name": "名称",
-          "price": "金额或标称价值",
+          "price": "购入金额或价值",
           "purchase_date": "购入或生效日期",
-          "image": "图片地址",
-          "expiration_date": "独立到期日（可选）",
-          "is_wearing": "正在佩戴或随身携带",
-          "is_installment": "包含分期",
-          "installment_months": "分期月数",
-          "installment_interest": "分期总利息",
-          "early_payoff": "已提前结清",
-          "early_payoff_fee": "提前结清费用",
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额",
-          "delete_this": "删除此项目"
-        }
+          "is_wearing": "正在佩戴或随身携带"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
+        },
+        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
       },
       "edit_consumable_select": {
         "title": "选择耗材",
@@ -262,38 +308,171 @@
         }
       },
       "edit_consumable_form": {
-        "title": "编辑耗材",
+        "title": "编辑耗材资料",
         "data": {
           "edit_name": "耗材名称",
-          "tracking_mode": "追踪方式",
-          "linked_entity": "关联实体",
-          "edit_price": "默认更换费用",
-          "edit_cycle": "理论周期（天）",
-          "edit_start_date": "当前耗材启用日",
-          "auto_record_replacement": "检测到复位后自动记账",
-          "edit_image": "图片地址",
-          "delete_this": "删除此耗材"
+          "edit_price": "默认更换费用"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
         }
       },
       "manage_consumable": {
         "title": "添加耗材",
+        "description": "下一步只显示所选追踪方式需要的设置。完成最后一步才会保存。",
         "data": {
           "new_name": "耗材名称",
-          "tracking_mode": "追踪方式",
-          "linked_entity": "关联实体",
           "new_price": "默认更换费用",
-          "new_cycle": "理论周期（天）",
-          "new_start_date": "当前耗材启用日",
-          "auto_record_replacement": "检测到复位后自动记账",
-          "new_image": "图片地址"
+          "tracking_mode": "追踪方式"
+        },
+        "sections": {
+          "appearance": {
+            "name": "图片与卡片显示",
+            "description": "关闭显示仅隐藏详情中的此项目，费用仍计入统计；可在设置中重新显示。",
+            "data": {
+              "image": "图片地址",
+              "show_on_card": "在详情卡中显示"
+            }
+          }
         }
       },
       "manage_lifecycle": {
         "title": "生命周期状态",
-        "description": "正常使用和闲置持有继续累计天数；封存、售出、报废、遗失、赠出或取消会冻结天数。",
+        "description": "正常使用和闲置继续累计天数，历史日均继续计算。设备转为闲置或结束闲置时，自动记录日期与当时日均，可在卡片「日均详情」查看。封存、售出、报废、遗失、赠出或取消会冻结天数。仅选择二手售出后填写回收金额。",
         "data": {
-          "status": "当前状态",
-          "recovery_amount": "二手回收金额"
+          "status": "变更为"
+        }
+      },
+      "edit_payment": {
+        "title": "主体付款方式",
+        "description": "选择分期后再设置期数和利息。关闭分期不会删除原有分期参数，但这些参数不再参与当前分期计算。",
+        "data": {
+          "is_installment": "分期付款"
+        }
+      },
+      "accessory_payment": {
+        "title": "配件付款方式",
+        "description": "选择分期后再设置期数和利息。关闭分期不会删除原有分期参数，但这些参数不再参与当前分期计算。",
+        "data": {
+          "is_installment": "分期付款"
+        }
+      },
+      "payment_installment": {
+        "title": "分期详情",
+        "description": "填写总期数和总利息；仅在已提前结清时，下一步填写结清费用。",
+        "data": {
+          "installment_months": "分期总月数",
+          "installment_interest": "分期总利息",
+          "early_payoff": "已提前结清"
+        }
+      },
+      "payment_payoff": {
+        "title": "提前结清费用",
+        "description": "填 0 表示没有额外结清费用。",
+        "data": {
+          "early_payoff_fee": "提前结清额外费用"
+        }
+      },
+      "accessory_add_installment": {
+        "title": "新配件分期",
+        "description": "完成后才会保存配件。后续结清可在此配件的「付款与分期」登记。",
+        "data": {
+          "installment_months": "分期总月数",
+          "installment_interest": "分期总利息"
+        }
+      },
+      "accessory_actions": {
+        "title": "管理 {item_name}",
+        "description": "资料、付款和状态分别管理。只想减少展示，可在「基础资料」的「图片与卡片显示」中隐藏此项目。",
+        "menu_options": {
+          "manage_acc_edit": "修改基础资料",
+          "manage_perk_edit": "修改基础资料",
+          "manage_mem_edit": "修改基础资料",
+          "accessory_payment": "付款与分期",
+          "accessory_status": "变更当前状态",
+          "delete_accessory": "删除此项目"
+        }
+      },
+      "perk_expiration": {
+        "title": "设置独立到期日",
+        "description": "此权益不再跟随主服务续订。填写其实际到期日，不会新增主服务付款。",
+        "data": {
+          "expiration_date": "此权益的到期日"
+        }
+      },
+      "manage_consumables": {
+        "title": "管理耗材",
+        "menu_options": {
+          "manage_consumable": "添加耗材",
+          "edit_consumable_select": "选择已有耗材"
+        }
+      },
+      "consumable_actions": {
+        "title": "管理 {item_name}",
+        "description": "修改资料不会重置累计投入和更换记录。实际换新请回到详情卡登记。",
+        "menu_options": {
+          "edit_consumable_form": "修改基础资料与显示",
+          "consumable_tracking": "设置追踪方式",
+          "delete_consumable": "删除此耗材"
+        }
+      },
+      "consumable_tracking": {
+        "title": "选择追踪方式",
+        "description": "手动周期和关联实体分别配置；切换方式不会清空累计投入、兼容字段或未启用的旧参数。",
+        "data": {
+          "tracking_mode": "追踪方式"
+        }
+      },
+      "consumable_manual": {
+        "title": "设置手动周期",
+        "description": "手动周期只按启用日和天数估算。更换时请在详情卡中登记，不会自动增加费用。",
+        "data": {
+          "start_date": "当前耗材启用日",
+          "cycle": "更换周期（天）"
+        }
+      },
+      "consumable_smart": {
+        "title": "设置关联实体",
+        "description": "读取所选实体的余量；默认仅提示更换。只有启用自动记账时，检测到复位才会按默认费用登记。",
+        "data": {
+          "start_date": "当前耗材启用日",
+          "linked_entity": "关联余量或更换提示实体",
+          "auto_record_replacement": "检测到复位后自动记账"
+        }
+      },
+      "accessory_status": {
+        "title": "变更附属项目状态",
+        "description": "正常使用和闲置继续累计天数；封存、售出、报废、遗失、赠出或取消会冻结天数。仅选择二手售出后填写回收金额。",
+        "data": {
+          "status": "变更为"
+        }
+      },
+      "lifecycle_recovery": {
+        "title": "登记售出回收金额",
+        "description": "确认后保存售出状态和实际回收金额，影响净投入；取消本页不会保存状态变更。",
+        "data": {
+          "recovery_amount": "实际回收金额"
+        }
+      },
+      "delete_accessory": {
+        "title": "确认删除 {item_name}",
+        "description": "删除会移除该项目及其累计费用，并改变历史汇总，不可在此恢复。若只是不想展示，请取消并在基础资料中关闭显示。",
+        "data": {
+          "confirm_delete": "我确认删除此项目及其本地记录"
+        }
+      },
+      "delete_consumable": {
+        "title": "确认删除 {item_name}",
+        "description": "删除会移除该项目及其累计费用，并改变历史汇总，不可在此恢复。若只是不想展示，请取消并在基础资料中关闭显示。",
+        "data": {
+          "confirm_delete": "我确认删除此项目及其本地记录"
         }
       }
     },
@@ -306,7 +485,8 @@
       "linked_entity_required": "关联实体模式必须选择一个实体",
       "cycle_required": "手动周期必须大于 0 天",
       "expiration_required": "自定义周期必须填写到期日",
-      "expiration_before_start": "到期日不能早于起始日期"
+      "expiration_before_start": "到期日不能早于起始日期",
+      "confirmation_required": "请明确勾选确认；不想删除可直接关闭本窗口"
     }
   }
 }

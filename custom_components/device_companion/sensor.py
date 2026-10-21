@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 import logging
 from typing import Any
 
@@ -36,6 +36,7 @@ from .const import (
     CONF_KIND,
     CONF_LINKED_ENTITY,
     CONF_LINKED_PRICE_ENTITY,
+    CONF_LIFECYCLE_COST_HISTORY,
     CONF_LOCATION,
     CONF_PLAN_MONTHLY_PRICE,
     CONF_PURCHASE_DATE,
@@ -163,10 +164,15 @@ def _installment_state(
     }
 
 
+def _consumable_is_smart(item: dict[str, Any]) -> bool:
+    """Explicit manual mode wins; infer linked tracking only for legacy records."""
+    mode = item.get("tracking_mode")
+    return mode == TRACKING_MODE_SMART or (not mode and bool(item.get(CONF_LINKED_ENTITY)))
+
+
 def _consumable_metrics(hass: HomeAssistant, item: dict[str, Any], today) -> dict[str, Any]:
     linked_id = item.get(CONF_LINKED_ENTITY, "")
-    mode = item.get("tracking_mode")
-    is_smart = mode == TRACKING_MODE_SMART or bool(linked_id)
+    is_smart = _consumable_is_smart(item)
     price = max(0.0, safe_float(item.get("price")))
     last_replace = safe_date(item.get("last_replace"), today)
     days_elapsed = max(1, (today - last_replace).days)
@@ -217,6 +223,7 @@ def _consumable_metrics(hass: HomeAssistant, item: dict[str, Any], today) -> dic
         "name": item.get("name", "耗材"),
         "price": price,
         "image": item.get("image", ""),
+        "show_on_card": item.get("show_on_card", True),
         "remain": remain,
         "percent": percent,
         "daily_cost": round(current_daily, 2),
@@ -266,7 +273,7 @@ class DeviceCompanionSensor(SensorEntity):
             for item in safe_record_list(
                 self._entry.options.get(CONF_CONSUMABLES_LIST)
             )
-            if item.get(CONF_LINKED_ENTITY)
+            if item.get(CONF_LINKED_ENTITY) and _consumable_is_smart(item)
         }
         linked_price = self._entry.options.get(CONF_LINKED_PRICE_ENTITY)
         if linked_price:
@@ -315,7 +322,7 @@ class DeviceCompanionSensor(SensorEntity):
         for item in safe_record_list(
             self._entry.options.get(CONF_CONSUMABLES_LIST)
         ):
-            if item.get(CONF_LINKED_ENTITY) != linked_entity:
+            if item.get(CONF_LINKED_ENTITY) != linked_entity or not _consumable_is_smart(item):
                 continue
             if not self._is_replacement_reset(old_state.state, new_state.state):
                 continue
@@ -352,8 +359,10 @@ class DeviceCompanionSensor(SensorEntity):
                     )
                     if candidate.get("id") == cons_id
                 ),
-                item,
+                None,
             )
+            if latest_item is None or not _consumable_is_smart(latest_item):
+                return
             if latest_item.get("last_detected_reset") == str(today_local()):
                 return
 
@@ -433,8 +442,8 @@ class DeviceCompanionSensor(SensorEntity):
             self.hass.config_entries.async_update_entry(latest, options=options)
             return True
 
-    def _compute(self) -> tuple[int, dict[str, Any]]:
-        today = today_local()
+    def _compute(self, *, today: date | None = None) -> tuple[int, dict[str, Any]]:
+        today = today if today is not None else today_local()
         data = dict(self._entry.data)
         options = dict(self._entry.options)
         kind = infer_kind(data)
@@ -566,7 +575,7 @@ class DeviceCompanionSensor(SensorEntity):
             item_early = bool(item.get(CONF_EARLY_PAYOFF, False))
             item_early_fee = (
                 max(0.0, safe_float(item.get(CONF_EARLY_PAYOFF_FEE)))
-                if item_early
+                if item_is_installment and item_early
                 else 0.0
             )
             item_net = item_price + item_interest + item_early_fee - item_recovery
@@ -594,6 +603,7 @@ class DeviceCompanionSensor(SensorEntity):
                     "name": item.get("name", "附属项目"),
                     "price": item_price,
                     "image": item.get("image", ""),
+                    "show_on_card": item.get("show_on_card", True),
                     "daily_cost": round(item_daily, 2),
                     "days": item_days,
                     "status": item_status,
@@ -775,6 +785,7 @@ class DeviceCompanionSensor(SensorEntity):
             "stored_status": stored_status,
             "status_label": status_label(status),
             "status_changed_at": options.get(CONF_STATUS_CHANGED_AT, ""),
+            CONF_LIFECYCLE_COST_HISTORY: deepcopy(safe_record_list(options.get(CONF_LIFECYCLE_COST_HISTORY))),
             "is_terminal": is_terminal_status(status) or status == STATUS_EXPIRED,
             "is_active": status in (STATUS_ACTIVE, STATUS_IDLE),
             "retire_reason": status_label(status)

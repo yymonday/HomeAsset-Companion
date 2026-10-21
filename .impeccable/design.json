@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-20T16:06:17Z",
+  "title": "Design System: HomeAsset Companion",
+  "extensions": {
+    "shadows": [
+      { "name": "detail-card", "value": "8px 8px 24px rgba(0,0,0,0.06), -8px -8px 24px rgba(255,255,255,0.7)", "purpose": "仅原详情卡外层，保留原值。" },
+      { "name": "summary-card", "value": "8px 8px 24px rgba(0,0,0,.05), -8px -8px 24px rgba(255,255,255,.8)", "purpose": "仅既有汇总卡外层，不与详情阴影合并。" },
+      { "name": "compact-card", "value": "5px 6px 18px rgba(0,0,0,.06),-4px -4px 14px rgba(255,255,255,.15)", "purpose": "仅独立小卡外层。" },
+      { "name": "detail-dialog", "value": "8px 12px 32px rgba(0,0,0,.18)", "purpose": "仅详情弹窗外壳。" },
+      { "name": "detail-panel", "value": "0 4px 12px rgba(0,0,0,0.03)", "purpose": "详情统计与进度面板的原有轻阴影。" },
+      { "name": "summary-tile", "value": "inset 1px 1px 4px rgba(0,0,0,.03),0 2px 8px rgba(0,0,0,.04)", "purpose": "仅汇总指标块。" }
+    ],
+    "motion": [
+      { "name": "compact-hover", "value": "background-color .15s ease", "purpose": "仅小卡按钮，且仅 prefers-reduced-motion:no-preference；不作为全局动效。" }
+    ]
+  },
+  "narrative": {
+    "northStar": "柔和底色、分类色、圆角、轻阴影，沿用原设计",
+    "overview": "这是既有 Home Assistant 卡片的现状记录与已批准的局部扩展，不是视觉身份变更。以上描述沿用用户确认的品牌语言；前置信息只索引源码已使用的值，不引入运行时变量、字体或配色。\n\n详情卡保留完整信息层级，汇总卡保留统计结构；新增小卡提供概览并进入原详情弹窗。方向依据 [PRODUCT.md](PRODUCT.md) 与 [交互契约](docs/UI_INTERACTIONS.md)，源码位置和审查限制见 [证据记录](docs/UI_DESIGN_EVIDENCE.md)。",
+    "keyCharacteristics": [
+      "主题表面与文字随 HA，分类色负责识别。",
+      "原详情、汇总与小卡保留各自密度、圆角和轻阴影。",
+      "概览进入完整详情，关闭回到原小卡。"
+    ],
+    "rules": [],
+    "dos": [
+      "Do 沿用分类色、HA 主题变量及每个组件的原有后备值。",
+      "Do 保留原详情、汇总与独立小卡各自的圆角、阴影和信息层级。",
+      "Do 将窄容器和弹窗媒体规则限定在对应组件。"
+    ],
+    "donts": [
+      "Don't 缩小或替换原详情卡来充当独立小卡。",
+      "Don't 将模拟页的明暗背景、字体或图标替身升级为集成全局规范。",
+      "Don't 把详情内字段样式变成原生 HA 表单的全局样式。",
+      "Don't 将既有检测发现升级为新增界面的规则；原字体、回弹与两处 width 过渡只记录兼容现状，未整改。"
+    ]
+  }
+}

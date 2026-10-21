@@ -1,3 +1,5 @@
+import { dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
+
 /**
  * HomeAsset Companion Detail Card v1.4.1b2
  * Compatible with legacy V153 entities and the V2 lifecycle schema.
@@ -5,6 +7,38 @@
 
 const dcEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const dcNumber = (value, fallback = 0) => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : fallback; };
+const dcNodeDate = (value) => {
+  if (typeof value !== "string" || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) || value.startsWith("0000")) return "";
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : "";
+};
+const dcDailyCostNodes = (attrs) => {
+  const labels = {active:"恢复使用",idle:"转为闲置",archived:"结束闲置 · 已封存",sold:"结束闲置 · 已售出",scrapped:"结束闲置 · 已报废",lost:"结束闲置 · 已遗失",gifted:"结束闲置 · 已赠出"};
+  const nodes = (Array.isArray(attrs.lifecycle_cost_history) ? attrs.lifecycle_cost_history : [])
+    .filter(node => node && typeof node === "object" && !Array.isArray(node)
+      && Object.hasOwn(labels, node.to_status) && (node.to_status === "idle" || node.from_status === "idle"))
+    .map(node => ({
+      date:dcNodeDate(node.changed_at), status:node.to_status, label:labels[node.to_status],
+      // Null/missing/booleans must not be rendered as a recorded zero. Signed
+      // values preserve the existing calculation when recovery exceeds cost.
+      amount:["number","string"].includes(typeof node.historical_daily_cost)
+        && String(node.historical_daily_cost).trim() !== "" && Number.isFinite(Number(node.historical_daily_cost))
+        ? Number(node.historical_daily_cost) : null,
+    }));
+  const currentDate = dcNodeDate(attrs.status_changed_at);
+  if (attrs.status === "idle" && !nodes.some(node => node.status === "idle" && node.date === currentDate)) {
+    nodes.push({date:currentDate, status:"idle", label:labels.idle, amount:null});
+  }
+  return nodes;
+};
+const dcDailyCostRows = (attrs) => {
+  const nodes = dcDailyCostNodes(attrs);
+  if (!nodes.length) return '<p class="daily-cost-note">尚无闲置节点。变更为「闲置持有」时，会记录日期和当时日均。</p>';
+  return `<ol class="daily-cost-nodes">${nodes.map(node => `<li>
+    <div class="daily-cost-node-label"><span>${dcEscape(node.label)}</span>${node.date ? `<time datetime="${dcEscape(node.date)}">${dcEscape(node.date)}</time>` : '<span class="daily-cost-node-date">日期未记录</span>'}</div>
+    <span class="daily-cost-node-amount">${node.amount === null ? '当时日均未记录' : `当时日均 <strong>￥${node.amount.toFixed(2)}</strong>`}</span>
+  </li>`).join("")}</ol>`;
+};
 const dcSafeIcon = (value) => /^mdi:[a-z0-9-]+$/i.test(String(value || "")) ? String(value) : "mdi:information-outline";
 const dcSafeImageUrl = (value) => { const raw = String(value || "").trim(); return raw.startsWith("/local/") || raw.startsWith("http://") || raw.startsWith("https://") ? encodeURI(raw) : ""; };
 const dcBillLabels = { initial: "首次付款", renewal: "续订付款", upgrade: "升级差价", extra_quota: "额外额度", other: "其他支出", refund: "退款", correction: "账单更正" };
@@ -55,10 +89,19 @@ class DeviceCompanionCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._imageDialog?.syncTheme();
     if (!this.content) this.initView();
     this.updateData();
   }
   setConfig(config) { this.config = config; }
+  disconnectedCallback() { this._imageDialog?.close(true); }
+
+  _openImages(owner, target = "main") {
+    if (this._busy || !this.config?.entity) return;
+    this._imageDialog?.close();
+    if (this._imageDialog?.isConnected) return;
+    this._imageDialog = dcOpenImageManager({hass:this._hass,entityId:this.config.entity,target,owner,legacyImage:this.config.image});
+  }
 
   initView() {
     const shadow = this.attachShadow({ mode: "open" });
@@ -82,6 +125,8 @@ class DeviceCompanionCard extends HTMLElement {
         .header { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
         .icon-wrapper { width: 56px; height: 56px; border-radius: 16px; position: relative; overflow: hidden; background: var(--dc-bg-color); box-shadow: 4px 4px 10px rgba(0,0,0,0.06), inset 2px 2px 4px rgba(255,255,255,0.5); display: flex; align-items: center; justify-content: center; color: var(--dc-theme); border: 1px solid rgba(128,128,128,0.05); }
         .device-photo { width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; }
+        button.icon-wrapper { flex-shrink:0; padding:0; cursor:pointer; }
+        button.icon-wrapper:focus-visible { outline:3px solid var(--primary-color,#4A90E2); outline-offset:3px; }
         .device-name { font-size: 1.3rem; font-weight: 700; color: var(--dc-text-main); max-width: 65%; line-height:1.2;}
         
         .main-stats { display: flex; align-items: baseline; margin: 12px 0; }
@@ -100,6 +145,16 @@ class DeviceCompanionCard extends HTMLElement {
         .cost-tags-wrapper { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
         .cost-tag { font-size: 0.7rem; padding: 4px 12px; border-radius: 8px; background: rgba(128,128,128,0.05); color: var(--dc-text-sub); display: inline-flex; align-items: baseline; gap: 4px; font-weight: 500; border: 1px solid rgba(128,128,128,0.08); }
         .cost-tag .hl { color: var(--dc-theme); font-weight: 800; }
+        #daily-cost-details { margin-top:12px; color:var(--dc-text-main); border-top:1px dashed rgba(128,128,128,0.2); }
+        #daily-cost-details summary { cursor:pointer; min-height:44px; padding:12px 2px; box-sizing:border-box; font-size:0.8rem; font-weight:700; }
+        #daily-cost-details summary:focus-visible { outline:3px solid var(--primary-color,#4A90E2); outline-offset:2px; border-radius:8px; }
+        .daily-cost-note { margin:0 0 12px; font-size:0.78rem; color:var(--dc-text-sub); line-height:1.65; }
+        .daily-cost-nodes { list-style:none; margin:0; padding:0; }
+        .daily-cost-nodes li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:12px 0; border-top:1px solid rgba(128,128,128,0.12); font-size:0.8rem; }
+        .daily-cost-node-label { display:flex; flex-direction:column; gap:4px; }
+        .daily-cost-node-label time, .daily-cost-node-date { color:var(--dc-text-sub); font-size:0.75rem; }
+        .daily-cost-node-amount { font-size:0.78rem; font-variant-numeric:tabular-nums; }
+        .daily-cost-node-amount strong { font-size:0.9rem; }
         .cost-tag.warning { color: #E65100; background: rgba(255,152,0,0.1); border-color: rgba(255,152,0,0.3); }
         .cost-tag.warning .hl { color: #E65100; }
         .saved-value-tag { font-size: 0.75rem; padding: 4px 12px; border-radius: 8px; background: linear-gradient(90deg, #FFD700, #FFA500); color: #fff; display: inline-flex; align-items: center; gap: 4px; font-weight: 700; box-shadow: 0 2px 6px rgba(255,165,0,0.3); }
@@ -206,7 +261,7 @@ class DeviceCompanionCard extends HTMLElement {
         
         <div id="content-area">
           <div class="header">
-            <div class="icon-wrapper" id="icon-box"><ha-icon id="device-icon" icon="mdi:calendar-heart"></ha-icon></div>
+            <button type="button" class="icon-wrapper" id="icon-box" aria-label="管理物品与配件图片" title="管理图片"><ha-icon id="device-icon" icon="mdi:calendar-heart"></ha-icon></button>
             <div class="device-name" id="device-name">...</div>
           </div>
           <div class="main-stats">
@@ -222,6 +277,11 @@ class DeviceCompanionCard extends HTMLElement {
           <div id="financial-zone">
             <div id="financial-grid" class="financial-grid"></div>
             <div id="cost-breakdown" class="cost-tags-wrapper" style="display:none;"></div>
+            <details id="daily-cost-details" style="display:none;">
+              <summary>日均详情</summary>
+              <p class="daily-cost-note">闲置持有期间，历史日均仍按原口径继续计算。以下记录为变更状态时的日均，不随后续费用或天数更新。</p>
+              <div id="daily-cost-nodes"></div>
+            </details>
           </div>
 
           <div id="memorial-diary" class="memorial-diary" style="display:none;">
@@ -284,6 +344,7 @@ class DeviceCompanionCard extends HTMLElement {
     this.content = shadow;
 
     const shadowRoot = this.content;
+    shadowRoot.getElementById("icon-box").addEventListener("click", event => this._openImages(event.currentTarget));
     shadowRoot.getElementById("btn-renew-service").addEventListener("click", () => {
       this._openPayment("renewal");
     });
@@ -580,7 +641,7 @@ class DeviceCompanionCard extends HTMLElement {
     }
 
     const iconBox = shadow.getElementById("icon-box");
-    const imageUrl = dcSafeImageUrl(this.config.image || attrs.entity_picture || "");
+    const imageUrl = dcImageThumbnail(dcSafeImageUrl(this.config.image || attrs.entity_picture || ""));
     let image = iconBox.querySelector("img.device-photo");
     if (imageUrl) {
       if (!image) {
@@ -601,6 +662,17 @@ class DeviceCompanionCard extends HTMLElement {
     }
 
     const financialZone = shadow.getElementById("financial-zone");
+    const dailyDetails = shadow.getElementById("daily-cost-details");
+    dailyDetails.style.display = !isService && !isMemorial && !isEvent ? "block" : "none";
+    if (!isService && !isMemorial && !isEvent) {
+      const rows = dcDailyCostRows(attrs);
+      // Keep the native details element (and its open/focus state) alive across
+      // HA updates. Only changed observations need new row content.
+      if (rows !== this._dailyCostRows) {
+        shadow.getElementById("daily-cost-nodes").innerHTML = rows;
+        this._dailyCostRows = rows;
+      }
+    }
     const memorialDiary = shadow.getElementById("memorial-diary");
     if (isEvent) {
       financialZone.style.display = "none";
@@ -731,7 +803,7 @@ class DeviceCompanionCard extends HTMLElement {
     }
 
     const consumablesContainer = shadow.getElementById("consumables-container");
-    const consumables = attrs.consumables_list || [];
+    const consumables = (attrs.consumables_list || []).filter((item) => item.show_on_card !== false);
     const consumableFingerprint = JSON.stringify({ consumables, isTerminal });
     if (this._lastConsFingerprint !== consumableFingerprint) {
       this._lastConsFingerprint = consumableFingerprint;
@@ -740,7 +812,7 @@ class DeviceCompanionCard extends HTMLElement {
         const section = document.createElement("div");
         section.className = "progress-section";
         const percent = Number.isFinite(Number(cons.percent)) ? Math.max(0, Math.min(100, Number(cons.percent))) : null;
-        const image = dcSafeImageUrl(cons.image || "");
+        const image = dcImageThumbnail(dcSafeImageUrl(cons.image || ""));
         const iconHtml = image
           ? `<div class="consumable-icon-box"><img src="${dcEscape(image)}"/><ha-icon icon="mdi:filter-outline" style="display:none;"></ha-icon></div>`
           : `<div class="consumable-icon-box"><ha-icon icon="mdi:filter-outline"></ha-icon></div>`;
@@ -771,7 +843,7 @@ class DeviceCompanionCard extends HTMLElement {
     }
 
     const accessoriesContainer = shadow.getElementById("accessories-container");
-    const accessories = attrs.accessories_list || [];
+    const accessories = (attrs.accessories_list || []).filter((item) => item.show_on_card !== false);
     const accessoryFingerprint = JSON.stringify({ accessories, kind, isTerminal });
     if (this._lastAccFingerprint !== accessoryFingerprint) {
       this._lastAccFingerprint = accessoryFingerprint;
@@ -784,7 +856,7 @@ class DeviceCompanionCard extends HTMLElement {
         const statusLabel = acc.status_label || acc.reason || "已停止";
         const stamp = accTerminal ? `<div class="lost-overlay"></div><div class="lost-stamp-mini">${dcEscape(statusLabel)}</div>` : "";
         const defaultIcon = isService ? "mdi:gift" : isMemorial ? "mdi:ring" : "mdi:puzzle-outline";
-        const image = dcSafeImageUrl(acc.image || "");
+        const image = dcImageThumbnail(dcSafeImageUrl(acc.image || ""));
         const iconHtml = image
           ? `<img class="acc-actual-img" src="${dcEscape(image)}"><ha-icon class="acc-fallback-icon" icon="${defaultIcon}" style="display:none;"></ha-icon>`
           : `<ha-icon class="acc-fallback-icon" icon="${defaultIcon}"></ha-icon>`;
@@ -842,107 +914,26 @@ class DeviceCompanionCard extends HTMLElement {
 }
 
 class DeviceCompanionCardEditor extends HTMLElement {
-  constructor() { super(); this.attachShadow({ mode: "open" }); }
-  setConfig(config) { this._config = config; this._updateDropdown(); this.updateForm(); }
-  set hass(hass) { this._hass = hass; this._updateDropdown(); this.updateForm(); }
-  
-  _updateDropdown() {
-      if (!this.shadowRoot) return;
-      const sel = this.shadowRoot.getElementById('target-selector');
-      if (!sel) return;
-      const entityId = this._config ? this._config.entity : null;
-      const stateObj = (entityId && this._hass) ? this._hass.states[entityId] : null;
-      
-      const consumables = stateObj ? (stateObj.attributes.consumables_list || []) : [];
-      const accessories = stateObj ? (stateObj.attributes.accessories_list || []) : [];
-      
-      const currentVal = sel.value;
-      sel.replaceChildren();
-      const mainOption = document.createElement("option");
-      mainOption.value = "main";
-      mainOption.textContent = "主物件/设备（卡片主图）";
-      sel.appendChild(mainOption);
-      consumables.forEach((item) => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        option.textContent = `耗材：${item.name || "未命名"}`;
-        sel.appendChild(option);
-      });
-      accessories.forEach((item) => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        option.textContent = `附属项目：${item.name || "未命名"}`;
-        sel.appendChild(option);
-      });
-      if (Array.from(sel.options).some((option) => option.value === currentVal)) sel.value = currentVal;
-  }
-
+  constructor() { super(); this.attachShadow({mode:"open"}); }
+  setConfig(config) { this._config = {...config}; this.updateForm(); }
+  set hass(hass) { this._hass = hass; this._imageDialog?.syncTheme(); this.updateForm(); }
+  disconnectedCallback() { this._imageDialog?.close(true); }
   updateForm() {
     if (!this._hass || !this._config) return;
-    let form = this.shadowRoot.querySelector('ha-form');
+    let form = this.shadowRoot.querySelector("ha-form");
+    const changed = config => {
+      this._config = config; this.updateForm();
+      this.dispatchEvent(new CustomEvent("config-changed", {detail:{config},bubbles:true,composed:true}));
+    };
     if (!form) {
-      form = document.createElement('ha-form');
-      form.schema = [ { name: "entity", selector: { entity: { domain: "sensor" } } }, { name: "name", selector: { text: {} } }, { name: "icon", selector: { icon: {} } } ];
-      form.computeLabel = (s) => ({ 'entity': '关联陪伴传感器', 'name': '覆盖显示名称', 'icon': '覆盖默认图标' }[s.name] || s.name);
-      form.addEventListener('value-changed', (ev) => this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: ev.detail.value }, bubbles: true, composed: true })));
-      
-      const uploaderSection = document.createElement('div');
-      uploaderSection.innerHTML = `
-        <style>
-          .uploader-wrapper { margin-top: 16px; padding: 16px; background: var(--secondary-background-color, #EAE6DF); border-radius: 8px; display: flex; flex-direction: column; gap: 12px; } 
-          .target-selector { padding: 8px; border-radius: 6px; border: 1px solid var(--divider-color); font-family: inherit; font-size: 0.9rem; background: var(--card-background-color); color: var(--primary-text-color); width: 100%; box-sizing: border-box; }
-          .upload-row { display: flex; align-items: center; gap: 8px; }
-          .upload-btn { background: var(--primary-color); color: var(--text-primary-color, white); border: none; border-radius: 4px; padding: 8px 16px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 8px; } 
-          .upload-btn:disabled { background: var(--disabled-text-color); cursor: not-allowed; } 
-          .status { font-size: 0.85rem; color: var(--secondary-text-color); font-weight: 500;} 
-          input[type="file"] { display: none; }
-        </style>
-        <div class="uploader-wrapper">
-            <div style="font-weight:bold; font-size:0.9rem; color:var(--primary-text-color);">📷 图片上传与绑定</div>
-            <select id="target-selector" class="target-selector"><option value="main">主设备/物件 (卡片左侧大图)</option></select>
-            <div class="upload-row">
-              <input type="file" id="file-input" accept="image/png, image/jpeg, image/webp" />
-              <button class="upload-btn" id="upload-btn"><ha-icon icon="mdi:upload" style="--mdc-icon-size: 18px;"></ha-icon>上传并绑定</button>
-              <span class="status" id="upload-status"></span>
-            </div>
-        </div>
-      `;
-      this.shadowRoot.innerHTML = ''; this.shadowRoot.appendChild(form); this.shadowRoot.appendChild(uploaderSection);
-      this._updateDropdown(); 
-      
-      const fileInput = this.shadowRoot.getElementById('file-input'); 
-      const uploadBtn = this.shadowRoot.getElementById('upload-btn'); 
-      const statusText = this.shadowRoot.getElementById('upload-status');
-      const targetSelector = this.shadowRoot.getElementById('target-selector');
-      
-      uploadBtn.addEventListener('click', () => fileInput.click());
-      
-      fileInput.addEventListener('change', async (ev) => {
-        const file = ev.target.files[0]; if (!file) return;
-        if (file.size > 5 * 1024 * 1024) {
-          statusText.textContent = "图片不能超过 5 MB";
-          statusText.style.color = "red";
-          fileInput.value = "";
-          return;
-        }
-        uploadBtn.disabled = true; statusText.textContent = `上传中...`; 
-        const formData = new FormData(); formData.append("file", file); formData.append("device_name", this._config.name || this._config.entity || "device");
-        try {
-          let token = ''; if (this._hass && this._hass.auth) token = this._hass.auth.accessToken || (this._hass.auth.data && this._hass.auth.data.access_token) || '';
-          const response = await fetch('/api/device_companion/upload', { method: 'POST', body: formData, headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
-          const result = await response.json();
-          if (!response.ok || !result.success) throw new Error(result.error || "upload_failed");
-          statusText.textContent = "绑定成功 ✓"; statusText.style.color = "green";
-          const target = targetSelector.value;
-          if (target === "main") {
-              this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: { ...this._config, image: result.url } }, bubbles: true, composed: true }));
-          } else {
-              this._hass.callService("device_companion", "update_item_image", { entity_id: this._config.entity, item_id: target, image_url: result.url });
-          }
-        } catch (err) { statusText.textContent = `失败`; statusText.style.color = "red"; } finally { uploadBtn.disabled = false; fileInput.value = ''; setTimeout(() => { statusText.textContent = ""; }, 3000); }
-      });
+      form = document.createElement("ha-form");
+      form.schema = [{name:"entity",selector:{entity:{domain:"sensor"}}},{name:"name",selector:{text:{}}},{name:"icon",selector:{icon:{}}}];
+      form.computeLabel = field => ({entity:"关联陪伴传感器",name:"覆盖显示名称",icon:"覆盖默认图标"}[field.name] || field.name);
+      form.addEventListener("value-changed", event => changed({...this._config,...event.detail.value}));
+      this._imageSection = dcImageEditorSection(this,changed);
+      this.shadowRoot.appendChild(form); this.shadowRoot.appendChild(this._imageSection);
     }
-    form.hass = this._hass; form.data = this._config;
+    form.hass = this._hass; form.data = this._config; this._imageSection.update();
   }
 }
 

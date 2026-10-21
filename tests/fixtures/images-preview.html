@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeAsset 图片管理 · 本地模拟验收</title>
+<style>
+  :root{color-scheme:light;--card-background-color:#fff;--primary-text-color:#222;--secondary-text-color:#666;--secondary-background-color:#f1f2f4;--divider-color:#d6d8dc;--primary-color:#4A90E2;--error-color:#b3261e}
+  :root.dark{color-scheme:dark;--card-background-color:#202124;--primary-text-color:#e8e8e8;--secondary-text-color:#b8b8b8;--secondary-background-color:#303134;--divider-color:#666;--error-color:#ffb4ab}
+  *{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:var(--primary-text-color);font:16px/1.6 system-ui}html.dark body{background:#141516}
+  main{width:min(1040px,calc(100% - 32px));margin:24px auto}h1{font-size:22px;margin:0}h2{font-size:16px;margin:20px 0 12px}p{font-size:14px;color:var(--secondary-text-color)}
+  nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}button{font:inherit;font-size:14px;padding:10px 14px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:inherit;cursor:pointer;min-height:44px}
+  button:focus-visible{outline:3px solid var(--primary-color);outline-offset:3px}.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:start}.small{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  @media(max-width:700px){main{width:calc(100% - 24px);margin-top:16px}.stage{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+  <h1>图片管理 · 本地模拟</h1>
+  <p>只操作此页内存，不连接真实 HA，也不上传或清理真实图片。图片预览可选择本地测试图片。</p>
+  <nav><button id="manage">管理手机图片</button><button id="theme">切换明暗主题</button><button id="failure">下次保存模拟失败</button><button id="override">查看旧卡片专属图</button></nav>
+  <div class="stage"><section><h2>独立小卡片</h2><div class="small" id="small"></div><p id="result" role="status">模拟写入 0 次 · 真实写入 0 次</p></section><section><h2>原详情卡</h2><device-companion-card id="original"></device-companion-card></section></div>
+</main>
+<script type="module">
+  import '/custom_components/device_companion/frontend/device-companion-compact-card.js';
+  import {dcOpenImageManager} from '/custom_components/device_companion/frontend/device-companion-images.js';
+  const paths={device:'M17,1H7A2,2 0 0,0 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3A2,2 0 0,0 17,1M17,19H7V5H17V19M13,22H11V20H13V22Z',close:'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z'};
+  if(!customElements.get('ha-icon'))customElements.define('ha-icon',class extends HTMLElement{static observedAttributes=['icon'];connectedCallback(){this.draw()}attributeChangedCallback(){this.draw()}draw(){if(!this.shadowRoot)this.attachShadow({mode:'open'});this.shadowRoot.innerHTML=`<style>:host{display:inline-flex;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);vertical-align:middle}svg{width:100%;height:100%;fill:currentColor}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${this.getAttribute('icon')?.includes('close')?paths.close:paths.device}"></path></svg>`;}});
+  const picture=new URL('/.impeccable/review/mobile.png',location.origin).href;
+  const common={integration_domain:'device_companion',today:'2026-10-21',kind:'asset',category:'数码产品',purchase_date:'2026-01-01',total_price:6999,status:'active',stored_status:'active',status_label:'正常使用',historical_daily_cost:23.81,net_investment:6999,main_net_investment:6999,badges:[],current_monthly_cost:0,consumables_list:[],accessories_list:[{id:'case',name:'硅胶手机壳',price:220,purchase_date:'2026-01-01',days:294,net_investment:220,status:'active'}]};
+  const states={'sensor.phone':{state:'294',attributes:{...common,friendly_name:'示例手机 · 主力'}},'sensor.backup':{state:'1000',attributes:{...common,friendly_name:'示例旧手机 · 闲置持有',status:'idle',status_label:'闲置持有',historical_daily_cost:6.99}}};
+  const hass={states,auth:{accessToken:'local-synthetic-fixture'},user:{is_admin:true},callService:async()=>{throw Error('此预览不提交真实账单。');}};
+  const cards=[];
+  for(const entity of Object.keys(states)){const card=document.createElement('device-companion-compact-card');card.setConfig({entity});card.hass=hass;document.querySelector('#small').appendChild(card);cards.push(card);}
+  const original=document.querySelector('#original');original.setConfig({entity:'sensor.phone'});original.hass=hass;
+  let fail=false,writes=0,legacy=false,quarantined=false;
+  const receipts=new Map();const targets=[{key:'main',name:'物品默认图',image:''},{key:'accessory:case',name:'附属项目：硅胶手机壳',image:''},{key:'consumable:filter',name:'耗材：屏幕清洁套件',image:''}];
+  window.imagePreviewCalls=[];
+  const realFetch=window.fetch.bind(window);
+  const reply=(payload,status=200)=>new Response(JSON.stringify(payload),{status,headers:{'Content-Type':'application/json'}});
+  window.fetch=async(url,options={})=>{
+    if(!String(url).startsWith('/api/device_companion/'))return realFetch(url,options);
+    window.imagePreviewCalls.push({url:String(url),method:options.method||'GET'});
+    await new Promise(resolve=>setTimeout(resolve,250));
+    if(String(url).endsWith('/cleanup')){
+      if(options.method==='POST'){const body=JSON.parse(options.body);quarantined=body.operation==='quarantine';return reply({success:true});}
+      return reply({preview_id:'synthetic-preview',can_clean:true,issues:[],candidates:quarantined?[]:[{name:'dc_img_'+'a'.repeat(32)+'_display.webp',files:['display','thumb'],url:picture,bytes:12000}],trash:quarantined?[{id:'synthetic-trash',files:['display','thumb'],created:Date.now()/1000}]:[],notice:'仅为疑似无引用图片。无法识别未保存的卡片、动态模板及外部链接；请人工核对。移至暂存可撤销，不会永久删除。'});
+    }
+    if(options.method!=='POST')return reply({name:'示例手机 · 主力',targets});
+    if(fail){fail=false;document.querySelector('#failure').textContent='下次保存模拟失败';return reply({error:'save_failed'},500);}
+    const fields=options.body instanceof FormData?Object.fromEntries(options.body):JSON.parse(options.body);
+    if(receipts.has(fields.request_id))return reply({...receipts.get(fields.request_id),replayed:true});
+    const item=targets.find(item=>item.key===fields.target);if(!item)return reply({error:'item_not_found'},409);
+    item.image=fields.operation==='remove'?'':fields.operation==='set_url'?fields.image_url:picture;
+    if(item.key==='main')states['sensor.phone'].attributes.entity_picture=item.image;
+    else if(item.key==='accessory:case')states['sensor.phone'].attributes.accessories_list[0].image=item.image;
+    cards.forEach(card=>card.hass=hass);original.hass=hass;writes++;
+    document.querySelector('#result').textContent=`模拟写入 ${writes} 次 · 真实写入 0 次`;
+    const result={success:true,url:item.image,replayed:false};receipts.set(fields.request_id,result);return reply(result);
+  };
+  document.querySelector('#manage').onclick=event=>dcOpenImageManager({hass,entityId:'sensor.phone',owner:event.currentTarget,legacyImage:legacy?picture:''});
+  document.querySelector('#theme').onclick=()=>{document.documentElement.classList.toggle('dark');cards.forEach(card=>card.hass=hass);original.hass=hass;};
+  document.querySelector('#failure').onclick=event=>{fail=true;event.currentTarget.textContent='已开启：下次保存失败';};
+  document.querySelector('#override').onclick=event=>{legacy=!legacy;original.setConfig({entity:'sensor.phone',...(legacy?{image:picture}:{})});original.hass=hass;event.currentTarget.textContent=legacy?'取消模拟旧图覆盖':'查看旧卡片专属图';};
+</script>
+</html>

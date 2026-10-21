@@ -3,10 +3,12 @@
 from datetime import date
 from types import SimpleNamespace
 from pathlib import Path
+from io import BytesIO
 
 import aiohttp
 import pytest
 import voluptuous as vol
+from PIL import Image
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
 from homeassistant.exceptions import ServiceValidationError
@@ -1042,6 +1044,12 @@ def _upload_form(payload: bytes) -> aiohttp.FormData:
     return form
 
 
+def _valid_png():
+    buffer = BytesIO()
+    Image.new("RGB", (32, 24), "blue").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def test_upload_requires_authentication():
     assert DeviceCompanionUploadView.requires_auth is True
 
@@ -1054,7 +1062,7 @@ async def test_upload_accepts_signed_png_and_writes_random_file(
     await _setup_upload_endpoint(hass, _real_service_entry())
     monkeypatch.setattr("aiohttp.connector.DefaultResolver", aiohttp.ThreadedResolver)
     client = await hass_client()
-    payload = b"\x89PNG\r\n\x1a\npayload"
+    payload = _valid_png()
 
     response = await client.post(
         "/api/device_companion/upload", data=_upload_form(payload)
@@ -1064,10 +1072,12 @@ async def test_upload_accepts_signed_png_and_writes_random_file(
     result = await response.json()
     assert result["success"] is True
     assert result["url"].startswith("/local/device_companion/dc_img_")
-    assert result["url"].endswith(".png")
+    assert result["url"].endswith("_display.webp")
     filename = result["url"].rsplit("/", maxsplit=1)[-1]
     uploaded = Path(hass.config.path("www", DOMAIN)) / filename
-    assert uploaded.read_bytes() == payload
+    assert Image.open(uploaded).format == "WEBP"
+    assert Image.open(uploaded).size == (32, 24)
+    assert (uploaded.parent / result["thumbnail_url"].rsplit("/", 1)[-1]).is_file()
 
 
 @pytest.mark.asyncio
@@ -1109,12 +1119,12 @@ async def test_upload_reports_disk_write_failure(
     def fail_write(_path, _payload):
         raise OSError("disk full")
 
-    monkeypatch.setattr(Path, "write_bytes", fail_write)
+    monkeypatch.setattr("custom_components.device_companion.write_image", fail_write)
     client = await hass_client()
 
     response = await client.post(
         "/api/device_companion/upload",
-        data=_upload_form(b"\x89PNG\r\n\x1a\npayload"),
+        data=_upload_form(_valid_png()),
     )
 
     assert response.status == 500

@@ -66,11 +66,23 @@ from .helpers import (
     today_local,
     allowed_statuses,
 )
+from .images import (
+    ImageCleanupView,
+    ImageError,
+    ImageManager,
+    ImageManageView,
+    MAX_UPLOAD_BYTES,
+    image_lock,
+    image_processing,
+    prepare_image,
+    read_upload,
+    write_image,
+)
+from .lifecycle import record_lifecycle_change
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.CALENDAR]
 FRONTEND_DIR = Path(__file__).parent / "frontend"
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 ALLOWED_STATUS_VALUES = list(STATUS_LABELS)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -188,9 +200,24 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 str(FRONTEND_DIR / "device-companion-summary.js"),
                 True,
             ),
+            StaticPathConfig(
+                "/device_companion/device-companion-compact-card.js",
+                str(FRONTEND_DIR / "device-companion-compact-card.js"),
+                True,
+            ),
+            StaticPathConfig(
+                "/device_companion/device-companion-images.js",
+                str(FRONTEND_DIR / "device-companion-images.js"),
+                False,
+            ),
         ]
     )
     hass.http.register_view(DeviceCompanionUploadView(hass, upload_dir))
+    manager = ImageManager(hass, upload_dir, _resolve_target_entry, _entry_lock)
+    await manager.async_load()
+    hass.data[DOMAIN]["image_manager"] = manager
+    hass.http.register_view(ImageManageView(manager))
+    hass.http.register_view(ImageCleanupView(manager))
     _register_services(hass)
     return True
 
@@ -809,14 +836,17 @@ async def _handle_set_lifecycle(hass: HomeAssistant, call: ServiceCall) -> None:
     recovery = max(0.0, safe_float(call.data.get(CONF_RECOVERY_AMOUNT)))
 
     def mutate(options: dict) -> None:
+        latest = hass.config_entries.async_get_entry(entry.entry_id)
         options.update(
-            normalize_status_record(
-                options,
-                status,
+            record_lifecycle_change(
+                hass, latest, options, status,
                 changed_at=today_local(),
                 recovery_amount=recovery,
             )
         )
+        # update() alone would retain the old terminal freeze date on restore.
+        if not options.get("is_retired"):
+            options.pop("retirement_date", None)
 
     await _update_options(hass, entry, mutate)
 
@@ -829,16 +859,20 @@ async def _handle_update_item_image(hass: HomeAssistant, call: ServiceCall) -> N
         raise ServiceValidationError("图片地址必须是 /local/、http:// 或 https://")
 
     def mutate(options: dict) -> None:
+        matches = []
         for list_key in (CONF_CONSUMABLES_LIST, CONF_ACCESSORIES_LIST):
             items = deepcopy(options.get(list_key, []))
-            for item in items:
-                if item.get("id") == item_id:
-                    item["image"] = image_url
-                    options[list_key] = items
-                    return
-        raise ServiceValidationError(f"找不到耗材、配件或权益：{item_id}")
+            for item in items if isinstance(items, list) else []:
+                if isinstance(item, dict) and item.get("id") == item_id:
+                    matches.append((list_key, items, item))
+        if len(matches) != 1:
+            raise ServiceValidationError(f"找不到唯一的耗材、配件或权益：{item_id}")
+        list_key, items, item = matches[0]
+        item["image"] = image_url
+        options[list_key] = items
 
-    await _update_options(hass, entry, mutate)
+    async with image_lock(hass):
+        await _update_options(hass, entry, mutate)
 
 
 async def _handle_legacy_quick_action(hass: HomeAssistant, call: ServiceCall) -> None:
@@ -891,33 +925,22 @@ class DeviceCompanionUploadView(HomeAssistantView):
     async def post(self, request: web.Request) -> web.Response:
         """Validate and store one supported image."""
         try:
-            data = await request.post()
-            file_field = data.get("file")
-            if file_field is None or not getattr(file_field, "file", None):
-                return web.json_response({"error": "missing_file"}, status=400)
-
-            payload = await self._hass.async_add_executor_job(
-                file_field.file.read, MAX_UPLOAD_BYTES + 1
-            )
-            if not payload:
-                return web.json_response({"error": "empty_file"}, status=400)
-            if len(payload) > MAX_UPLOAD_BYTES:
-                return web.json_response({"error": "file_too_large"}, status=413)
-
-            extension = _detect_image_extension(payload)
-            if extension is None:
-                return web.json_response({"error": "unsupported_image"}, status=415)
-
-            filename = f"dc_img_{uuid.uuid4().hex}{extension}"
-            file_path = self._upload_dir / filename
-            await self._hass.async_add_executor_job(file_path.write_bytes, payload)
+            data = await read_upload(request, legacy=True)
+            async with image_processing(self._hass):
+                prepared = await self._hass.async_add_executor_job(prepare_image, data["file"])
+                async with image_lock(self._hass):
+                    result = await self._hass.async_add_executor_job(write_image, self._upload_dir, prepared)
             return web.json_response(
                 {
                     "success": True,
-                    "url": f"/local/{DOMAIN}/{filename}",
+                    **result,
                     "version": INTEGRATION_VERSION,
                 }
             )
+        except ImageError as err:
+            return web.json_response({"error": err.code}, status=err.status)
+        except (ValueError, AssertionError):
+            return web.json_response({"error": "invalid_request"}, status=400)
         except Exception:  # noqa: BLE001 - HTTP boundary must not expose internals.
             _LOGGER.exception("Unable to upload HomeAsset Companion image")
             return web.json_response({"error": "upload_failed"}, status=500)

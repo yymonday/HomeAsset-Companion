@@ -56,6 +56,7 @@ CONF_SYNC_TO_CALENDAR = "sync_to_calendar"
 
 CONF_STATUS = "status"
 CONF_STATUS_CHANGED_AT = "status_changed_at"
+CONF_LIFECYCLE_COST_HISTORY = "lifecycle_cost_history"
 CONF_RECOVERY_AMOUNT = "recovery_amount"
 
 KIND_ASSET = "asset"

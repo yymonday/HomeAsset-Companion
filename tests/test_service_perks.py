@@ -270,12 +270,14 @@ async def test_real_perk_options_service_reload_and_stable_ids(hass, enable_cust
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "manage_perk_select"})
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"selected_item": "music"})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "manage_perk_edit"})
     assert "follow_main_renewal" in {field.schema for field in flow["data_schema"].schema}
     result = await hass.config_entries.options.async_configure(flow["flow_id"], {
-        "name": "音乐权益", "price": 216, "purchase_date": "2025-10-08", "expiration_date": "2027-10-10",
-        "follow_main_renewal": False, "status": "active",
+        "name": "音乐权益", "price": 216, "purchase_date": "2025-10-08", "follow_main_renewal": False,
     })
-    assert result["type"] == "create_entry"
+    assert result["step_id"] == "perk_expiration"
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {"expiration_date": "2027-10-10"})
+    assert result["type"] == "abort" and result["reason"] == "settings_saved"
     await hass.async_block_till_done()
     assert entry.options["accessories_list"][0]["follow_main_renewal"] is False
     assert entry.options["accessories_list"][0]["id"] == "music"

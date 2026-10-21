@@ -6,11 +6,86 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../custom_components/device_companion/frontend/device-companion-card.js'), 'utf8');
 function runtime(extra = {}) {
-  const context = vm.createContext({ HTMLElement: class {}, customElements: { get: () => true }, window: {}, ...extra });
-  vm.runInContext(source + '\nthis.api = { dcBills, dcCsvCell, dcBillCsv, dcPaymentDate, dcBillNote, dcPerkCanRenew, dcPerkPayload, DeviceCompanionCard };', context);
+  const context = vm.createContext({ HTMLElement: class {}, customElements: { get: () => true }, window: {}, dcImageThumbnail:value=>value, ...extra });
+  vm.runInContext(source.replace(/^import .*;\n/gm,'') + '\nthis.api = { dcDailyCostNodes, dcDailyCostRows, dcNodeDate, dcBills, dcCsvCell, dcBillCsv, dcPaymentDate, dcBillNote, dcPerkCanRenew, dcPerkPayload, DeviceCompanionCard };', context);
   return context.api;
 }
 const api = runtime();
+test('daily nodes preserve signed and zero snapshots, never invent missing amounts', () => {
+  const values = [null,undefined,'',false,true,[],{},Infinity,'bad',0,-1.25,'12.30'];
+  const attrs = {lifecycle_cost_history:values.map(value=>({changed_at:'2026-10-21',to_status:'idle',historical_daily_cost:value}))};
+  const before = JSON.stringify(attrs);
+  const nodes = api.dcDailyCostNodes(attrs);
+  assert.equal(nodes.length,values.length);
+  assert.deepEqual(Array.from(nodes,node=>node.amount),[null,null,null,null,null,null,null,null,null,0,-1.25,12.3]);
+  assert.equal(JSON.stringify(attrs),before);
+  const rows = api.dcDailyCostRows(attrs);
+  assert.ok(rows.includes('￥0.00') && rows.includes('￥-1.25'));
+  assert.ok(rows.includes('当时日均未记录'));
+});
+test('legacy idle dates are explicit and never use the current daily cost as a past amount', () => {
+  const attrs = {status:'idle',status_changed_at:'2026-10-01',historical_daily_cost:999};
+  const node = api.dcDailyCostNodes(attrs)[0];
+  assert.equal(node.date,'2026-10-01');
+  assert.equal(node.amount,null);
+  const rows = api.dcDailyCostRows({...attrs,status_changed_at:'bad'});
+  assert.ok(rows.includes('日期未记录') && !rows.includes('999'));
+  assert.equal(api.dcDailyCostNodes({...attrs,lifecycle_cost_history:[{changed_at:'2026-10-01',to_status:'idle',historical_daily_cost:25}]}).length,1);
+});
+test('daily detail rejects corrupt entries and injection, validates leap dates', () => {
+  assert.equal(api.dcNodeDate('2024-02-29'),'2024-02-29');
+  for(const invalid of ['2026-02-29','2026-02-30','0000-01-01','2026-13-01','<img src=x onerror=1>'])assert.equal(api.dcNodeDate(invalid),'');
+  const rows = api.dcDailyCostRows({status:'active',lifecycle_cost_history:[null,[],{},'bad',
+    {to_status:'<img src=x>',from_status:'idle',historical_daily_cost:5},
+    {to_status:'active',from_status:'idle',changed_at:'<img src=x>',historical_daily_cost:'<script>'}]});
+  assert.ok(rows.includes('恢复使用') && rows.includes('日期未记录'));
+  assert.ok(!rows.includes('<img') && !rows.includes('<script>'));
+  assert.ok(api.dcDailyCostRows({lifecycle_cost_history:'bad'}).includes('尚无闲置节点'));
+});
+test('daily details survive HA refresh while current daily cost continues, and stay off other kinds', () => {
+  const nodes = new Map();
+  const card = new api.DeviceCompanionCard();
+  card.content = {getElementById:id=>{
+    if(!nodes.has(id))nodes.set(id,{style:{setProperty(){}},classList:{add(){},remove(){}},setAttribute(){},querySelector:()=>null,querySelectorAll:()=>[]});
+    return nodes.get(id);
+  }};
+  card.config = {entity:'sensor.phone'};
+  const attrs = {kind:'asset',status:'idle',status_changed_at:'2026-10-21',historical_daily_cost:100,
+    lifecycle_cost_history:[{id:'fixed',to_status:'idle',changed_at:'2026-10-21',historical_daily_cost:100}]};
+  card._hass = {states:{'sensor.phone':{state:'100',attributes:attrs}}};
+  card.updateData();
+  const details = nodes.get('daily-cost-details');
+  assert.equal(details.style.display,'block');
+  details.open = true;
+  const markup = nodes.get('daily-cost-nodes').innerHTML;
+  attrs.historical_daily_cost = 50;
+  card.updateData();
+  assert.equal(details.open,true);
+  assert.equal(nodes.get('daily-cost-nodes').innerHTML,markup);
+  assert.ok(nodes.get('financial-grid').innerHTML.includes('￥50.00'));
+  assert.ok(markup.includes('￥100.00'));
+  for(const kind of ['service','memorial','event']) {
+    attrs.kind = kind; card.updateData(); assert.equal(details.style.display,'none');
+  }
+  assert.ok(source.includes('<summary>日均详情</summary>'));
+  assert.ok(source.includes('#daily-cost-details summary:focus-visible'));
+});
+test('hidden rows stay out of the detail view and do not mutate underlying records', () => {
+  const nodes = new Map();
+  const card = new api.DeviceCompanionCard();
+  card.content = {getElementById: id => {
+    if (!nodes.has(id)) nodes.set(id, {style:{setProperty(){}},classList:{add(){},remove(){}},setAttribute(){},querySelector:()=>null,querySelectorAll:()=>[],appendChild(){throw new Error('hidden row rendered');}});
+    return nodes.get(id);
+  }};
+  card.config = {entity:'sensor.test'};
+  const attrs = {kind:'asset',category:'数码产品',consumables_list:[{id:'filter',show_on_card:false,accumulated_cost:300}],accessories_list:[{id:'case',show_on_card:false,price:220}],net_investment:520};
+  const before = JSON.stringify(attrs);
+  card._hass = {states:{'sensor.test':{state:'19',attributes:attrs}}};
+  card.updateData();
+  assert.equal(nodes.get('accessories-container').innerHTML,'');
+  assert.equal(nodes.get('consumables-container').innerHTML,'');
+  assert.equal(JSON.stringify(attrs),before);
+});
 test('new billing surfaces inherit existing card palette instead of new accents', () => {
   const css = source.split('<style>')[1].split('</style>')[0];
   const panel = css.match(/\.payment-panel \{([^}]+)\}/)[1];

@@ -1,0 +1,104 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname,'../custom_components/device_companion/frontend/device-companion-images.js'),'utf8');
+function runtime(extra={}) {
+  const context=vm.createContext({HTMLElement:class{},customElements:{get:()=>true},FormData,crypto:require('node:crypto').webcrypto,
+    AbortController,setTimeout,clearTimeout,TypeError,...extra});
+  vm.runInContext(source.replace(/^export /gm,'')+'\nthis.api={DcImageDraft,dcImageRequest,dcImageThumbnail,DeviceCompanionImageDialog};',context);
+  return context.api;
+}
+const api=runtime();
+const file=()=>new Blob(['a synthetic PNG payload'],{type:'image/png'});
+test('thumbnail URLs only derive from the new paired format, legacy images stay untouched',()=>{
+  const stem='/local/device_companion/dc_img_'+'a'.repeat(32);
+  assert.equal(api.dcImageThumbnail(stem+'_display.webp?v=2'),stem+'_thumb.webp?v=2');
+  assert.equal(api.dcImageThumbnail(stem+'.webp'),stem+'.webp');
+  assert.equal(api.dcImageThumbnail('https://example.com/picture_display.webp'),'https://example.com/picture_display.webp');
+  assert.equal(api.dcImageThumbnail('javascript:alert(1)'),'');
+});
+test('choosing an image is only a draft; target and entity are frozen before any await',async()=>{
+  const calls=[]; let finish;
+  const draft=new api.DcImageDraft('sensor.a',body=>{calls.push(body);return new Promise(resolve=>finish=resolve);});
+  draft.stage('accessory:case','upload',file());
+  assert.equal(calls.length,0);
+  const pending=draft.pending; const saving=draft.save();
+  draft.entityId='sensor.b';
+  assert.equal(draft.stage('accessory:wrong','upload',file()),false);
+  draft.cancel(); assert.equal(draft.pending,pending); assert.equal(await draft.save(),null);
+  assert.equal(calls[0].get('entity_id'),'sensor.a'); assert.equal(calls[0].get('target'),'accessory:case');
+  finish({success:true,url:'/local/new.webp'}); await saving;
+  assert.equal(draft.pending,null); assert.equal(draft.busy,false);
+});
+test('a rejected binding never clears the draft and retry keeps the same request ID and bytes',async()=>{
+  const calls=[]; let reject=true;
+  const draft=new api.DcImageDraft('sensor.a',async body=>{calls.push(body);if(reject)throw Error('binding failed');return {success:true};});
+  draft.stage('main','upload',file()); const pending=draft.pending;
+  await assert.rejects(draft.save(),/binding failed/);
+  assert.equal(draft.pending,pending); assert.equal(draft.busy,false);
+  reject=false; await draft.save();
+  assert.equal(calls[0].get('request_id'),calls[1].get('request_id'));
+  assert.equal(await calls[0].get('file').text(),await calls[1].get('file').text());
+});
+test('the version precondition is part of the immutable upload and removal intent',async()=>{
+  const calls=[];const draft=new api.DcImageDraft('sensor.a',async body=>{calls.push(body);return {success:true};});
+  const revision='a'.repeat(64);draft.stage('main','upload',file(),revision);await draft.save();
+  assert.equal(calls[0].get('expected_revision'),revision);
+  draft.stage('accessory:case','remove',undefined,revision);await draft.save();
+  assert.equal(calls[1].expected_revision,revision);
+});
+test('closing is blocked during saving and an unsaved draft asks for a separate discard action',()=>{
+  const dialog=Object.create(api.DeviceCompanionImageDialog.prototype);let closed=0,focused=0;
+  dialog.model={busy:true,pending:{}};
+  dialog.nodes={status:{textContent:'',classList:{toggle(){}}},dialog:{close(){closed++;}},discard:{hidden:true,focus(){focused++;}}};
+  dialog.close();assert.equal(closed,0);assert.match(dialog.nodes.status.textContent,/正在保存/);
+  dialog.model.busy=false;dialog.close();assert.equal(closed,0);assert.equal(dialog.nodes.discard.hidden,false);assert.equal(focused,1);
+});
+test('image drafts and busy actions disable cleanup and restore; cancel/save recomputes controls',()=>{
+  const dialog=Object.create(api.DeviceCompanionImageDialog.prototype);
+  const candidate={},restore={};
+  dialog.model={busy:false,pending:{}};dialog.inventory={can_clean:true};
+  dialog.nodes={'cleanup-blocked':{},quarantine:{},confirm:{checked:true},
+    candidates:{querySelector:()=>candidate,querySelectorAll:()=>[candidate]},trash:{querySelectorAll:()=>[restore]}};
+  dialog.cleanupControls();
+  assert.equal(dialog.nodes.quarantine.disabled,true);assert.equal(restore.disabled,true);assert.equal(candidate.disabled,true);
+  assert.equal(dialog.nodes['cleanup-blocked'].hidden,false);assert.match(dialog.nodes['cleanup-blocked'].textContent,/先保存或取消图片草稿/);
+  dialog.model.pending=null;dialog.cleanupControls();
+  assert.equal(dialog.nodes.quarantine.disabled,false);assert.equal(restore.disabled,false);assert.equal(candidate.disabled,false);
+  assert.equal(dialog.nodes['cleanup-blocked'].hidden,true);
+  dialog.model.busy=true;dialog.cleanupControls();
+  assert.equal(dialog.nodes.quarantine.disabled,true);assert.equal(restore.disabled,true);assert.match(dialog.nodes['cleanup-blocked'].textContent,/正在处理/);
+});
+test('cancel is read-only; replacement generates a new ID; removals require explicit save',async()=>{
+  const calls=[]; const draft=new api.DcImageDraft('sensor.a',async body=>{calls.push(body);return {success:true};});
+  draft.stage('main','upload',file()); const previous=draft.pending.request_id; draft.cancel();
+  assert.equal(calls.length,0);
+  draft.stage('main','remove'); assert.notEqual(draft.pending.request_id,previous); assert.equal(calls.length,0);
+  await draft.save(); assert.equal(calls[0].operation,'remove'); assert.equal(calls[0].target,'main');
+});
+test('invalid file selections preserve an existing valid draft',()=>{
+  const draft=new api.DcImageDraft('sensor.a',()=>{}); draft.stage('main','upload',file()); const before=draft.pending;
+  for(const value of [{size:0,type:'image/png'},{size:5*1024*1024+1,type:'image/png'},{size:20,type:'image/gif'}]) assert.throws(()=>draft.stage('main','upload',value));
+  assert.equal(draft.pending,before);
+});
+test('HTTP success without committed binding is still a retryable failure',async()=>{
+  const local=runtime({fetch:async()=>({ok:true,status:200,json:async()=>({success:false,error:'save_failed'})})});
+  await assert.rejects(local.dcImageRequest({auth:{accessToken:'fixture'}},'/api/device_companion/images',{body:{operation:'remove'}}),/尚未确认保存结果/);
+});
+test('auth failure, corrupt JSON and timeout explain recovery without leaking server detail',async()=>{
+  await assert.rejects(api.dcImageRequest({},'/test'),/登录已失效/);
+  const auth=runtime({fetch:async()=>({ok:false,status:401,json:async()=>({})})});
+  await assert.rejects(auth.dcImageRequest({auth:{accessToken:'fixture'}},'/test'),/登录已失效/);
+  const bad=runtime({fetch:async()=>({ok:true,status:200,json:async()=>{throw Error('secret internal detail');}})});
+  await assert.rejects(bad.dcImageRequest({auth:{accessToken:'fixture'}},'/test'),/未返回有效结果/);
+  const timeout=runtime({fetch:async()=>{throw Object.assign(Error('timeout'),{name:'AbortError'});}});
+  await assert.rejects(timeout.dcImageRequest({auth:{accessToken:'fixture'}},'/test'),/保持原草稿重试/);
+});
+test('legacy card overrides are only cleared by an explicit card-config action',()=>{
+  assert.ok(source.includes('delete config.image; configChanged(config)'));
+  assert.ok(!source.includes('callService('));
+  assert.ok(source.includes('移到暂存区，不永久删除'));
+  assert.ok(source.includes('this.model.pending') && source.includes('放弃草稿并关闭'));
+});

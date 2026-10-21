@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HomeAsset 独立小卡片本地验证</title>
+<style>
+  :root{color-scheme:light;--card-background-color:#fff;--primary-text-color:#222;--secondary-text-color:#666;--secondary-background-color:#f1f2f4;--primary-color:#9013FE;--error-color:#b3261e}
+  :root.dark{color-scheme:dark;--card-background-color:#202124;--primary-text-color:#e8e8e8;--secondary-text-color:#b8b8b8;--secondary-background-color:#303134;--error-color:#ffb4ab}
+  *{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:var(--primary-text-color);font:16px/1.6 system-ui}html.dark body{background:#141516}
+  main{width:min(1100px,calc(100% - 40px));margin:24px auto}h1{font-size:22px;margin:0}h2{font-size:16px;margin:20px 0 12px}p{margin:8px 0 16px;font-size:14px;color:var(--secondary-text-color)}
+  nav{display:flex;gap:8px;flex-wrap:wrap}nav button{font:inherit;font-size:14px;padding:8px 12px;border-radius:8px;border:1px solid #aaa;background:var(--card-background-color);color:inherit;cursor:pointer;min-height:44px}
+  .stage{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;align-items:start}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+  main.mobile{width:min(390px,calc(100% - 16px))}main.mobile .stage{grid-template-columns:minmax(0,1fr)}
+  @media(max-width:760px){.stage{grid-template-columns:minmax(0,1fr)}main{width:calc(100% - 24px)}}
+</style>
+<main>
+  <h1>小卡片与原详情卡并存</h1>
+  <p>本地模拟数据，不连接真实 HA。小卡片点击弹出原详情，关闭后回到概览；原大卡保留。</p>
+  <nav><button id="theme">切换明暗主题</button><button id="width">切换 390px / 桌面</button><button id="missing">切换实体不可用</button></nav>
+  <div class="stage"><section><h2>新增小卡片 · 独立类型</h2><div class="grid" id="small"></div></section><section><h2>原详情卡 · 保持原样</h2><device-companion-card id="original"></device-companion-card></section></div>
+  <p id="result" role="status">真实数据写入 0 次。可测试关闭按钮、Escape、背景点击、表单草稿和主题。</p>
+</main>
+<script type="module">
+  import '/custom_components/device_companion/frontend/device-companion-compact-card.js';
+  // Lightweight MDI geometry for the standalone harness; HA supplies ha-icon in production.
+  const paths={close:'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',right:'M8.59,16.59L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.59Z',calendar:'M19,3H18V1H16V3H8V1H6V3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M19,19H5V8H19V19M10.5,17L7,13.5L8.5,12L10.5,14L15.5,9L17,10.5L10.5,17Z',device:'M17,1H7A2,2 0 0,0 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3A2,2 0 0,0 17,1M17,19H7V5H17V19M13,22H11V20H13V22Z'};
+  if(!customElements.get('ha-icon'))customElements.define('ha-icon',class extends HTMLElement{static observedAttributes=['icon'];connectedCallback(){this.draw()}attributeChangedCallback(){this.draw()}draw(){const value=this.getAttribute('icon')||'';const key=value.includes('close')?'close':value.includes('chevron')?'right':value.includes('calendar')?'calendar':'device';if(!this.shadowRoot)this.attachShadow({mode:'open'});this.shadowRoot.innerHTML=`<style>:host{display:inline-flex;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);vertical-align:middle}svg{width:100%;height:100%;fill:currentColor}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]}"></path></svg>`;}});
+  const common={integration_domain:'device_companion',today:'2026-10-20',purchase_date:'2026-10-01',status:'active',stored_status:'active',status_label:'正常使用',historical_daily_cost:9.05,historical_monthly_cost:275.39,current_monthly_cost:670,main_net_investment:950,net_investment:950,gross_investment:950,badges:[],consumables_list:[],accessories_list:[]};
+  const service={...common,kind:'service',category:'虚拟服务',friendly_name:'示例订阅 · 月度服务',purchase_date:'2026-06-28',expiration_date:'2026-11-09',service_remain_days:20,service_percent:65,service_period_months:1,plan_monthly_price:140,current_period_cost:280,current_period_total_cost:280,current_period_start:'2026-10-09',renewal_period_start:'2026-10-09',renewal_months:1,renewal_price:140,payment_coverage_status:'ok',payment_coverage_end:'2026-11-09',service_payments:[],service_charges:[]};
+  const states={'sensor.service':{state:'114',attributes:service},'sensor.phone':{state:'19',attributes:{...common,kind:'asset',category:'数码产品',friendly_name:'示例手机 · 512G',accessories_list:[{id:'case',name:'手机壳',price:220,purchase_date:'2026-10-01',days:19,status:'active',net_investment:220}]}},'sensor.filter':{state:'365',attributes:{...common,kind:'asset',category:'生活家电',friendly_name:'净水器 · 超长名称和多个耗材的边界示例',consumables_list:[{id:'filter',name:'滤芯',price:100,percent:5,remain:'5 天',replacement_due:true}]}},'sensor.event':{state:'1200',attributes:{...common,kind:'event',category:'纪念事件',friendly_name:'我们的纪念日',purchase_date:'2023-07-08'}},'sensor.offline':{state:'unavailable',attributes:{...common,kind:'asset',category:'交通出行',friendly_name:'暂不可用的实体'}},'sensor.archive':{state:'1000',attributes:{...common,kind:'memorial',category:'纪念珍藏',friendly_name:'封存的纪念相机',status:'archived',status_label:'已封存',is_terminal:true,net_investment:2468.88}}};
+  const hass={states,callService:async()=>{throw new Error('此预览不会保存账单或真实业务数据。');}};
+  const small=[];
+  for(const entity of Object.keys(states)){const card=document.createElement('device-companion-compact-card');card.setConfig({entity});card.hass=hass;document.querySelector('#small').appendChild(card);small.push(card);}
+  const original=document.querySelector('#original');original.setConfig({entity:'sensor.service'});original.hass=hass;
+  document.querySelector('#theme').onclick=()=>{document.documentElement.classList.toggle('dark');small.forEach(card=>card.hass=hass);};
+  document.querySelector('#width').onclick=()=>document.querySelector('main').classList.toggle('mobile');
+  document.querySelector('#missing').onclick=()=>{states['sensor.service'].state=states['sensor.service'].state==='unavailable'?'114':'unavailable';small.forEach(card=>card.hass=hass);original.hass=hass;};
+  document.addEventListener('focusin',event=>{document.querySelector('#result').textContent=`真实数据写入 0 次。当前焦点：${event.composedPath().find(node=>node.getAttribute?.('aria-label'))?.getAttribute('aria-label')||event.target.id||event.target.localName}`;});
+</script>
+</html>
