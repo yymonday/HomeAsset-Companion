@@ -1,6 +1,6 @@
 # HomeAsset Companion 项目交接
 
-> 开发版为 v1.5.1b16，前次实测为 v1.5.1b15，正式版本仍为 v1.5.0。见[家庭 HA 验收与回退记录](docs/TEST_HA_b15.md)。
+> [1.5.1b16](docs/TEST_HA_b16.md) 已同步至 GitHub，并在 HA Core 2026.12.2 完成临时记录验收。当前正式版仍为 v1.5.0。
 > 远端仓库：<https://github.com/yymonday/HomeAsset-Companion>
 
 ## 项目简介
@@ -14,7 +14,9 @@
 - 新建记录直接列出类型。Options Flow 按类型和可管理项目数量决定首个入口。耗材跳过旧的中间菜单，配件、权益、纪念单品和耗材共用选择逻辑。命令避开现有编号，失效选择不会转为新增。操作菜单可返回列表或记录设置，删除排在末尾。同名项目的编号保留至确认页。
 - 订阅日历与到期提醒使用独立表单，复用原字段、差异合并和冲突检测。旧订阅 `idle` 在设置与数据检查中提示核对，状态表单无默认选项，兼容计算不变。删除在锁内复核整项。主体和附属项目状态在锁内核对状态、日期与回收金额。保留并发更新的其他字段，按实际保存日记录变更。
 - 汇总卡共用名称、分类、状态与排序。净投入复用按分取整值，陪伴天数取主体实体状态。卡片关闭、账号或范围切换后清理条件。退款和更正按类型标明原因必填。
-- Python 565 项与 Node 153 项通过。另取五个合成示例的菜单与字段，核对 66 个预览页面状态和 75 个跳转。隔离 HA 和离线 DOM 复核见[本地记录](docs/TEST_SETTINGS_b16.md)。Config Entry 仍为 V2，未正式发布。
+- Python 565 项与 Node 153 项通过。另取五个合成示例的菜单与字段，核对 66 个预览页面状态和 75 个跳转。隔离 HA 和离线 DOM 复核见[本地记录](docs/TEST_SETTINGS_b16.md)。Config Entry 仍为 V2。
+- 2026-12-16 安装 [3f26663](https://github.com/yymonday/HomeAsset-Companion/commit/3f26663da19654d45f4a910904cf35fc1131bc0b) 并重启一次 Core。三项前端资源已统一为 b16。配置、设备关联、图片与仪表盘比对通过。见[安装、验收和回退说明](docs/TEST_HA_b16.md)。
+- [Validate](https://github.com/yymonday/HomeAsset-Companion/actions/runs/49592608443) 四项检查通过。已准备 HACS 默认库的单行补丁。尚未创建新版 Release 或提交上游 PR。发布时须核对最终提交的检查结果。
 
 ### b15 实机回归
 
