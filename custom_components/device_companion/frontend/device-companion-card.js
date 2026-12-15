@@ -1,8 +1,8 @@
 import { dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
-import "./device-companion-maintenance.js?v=1.5.1b16";
+import "./device-companion-maintenance.js?v=1.5.1";
 
 /**
- * HomeAsset Companion Detail Card v1.5.1b16
+ * HomeAsset Companion Detail Card v1.5.1
  * Compatible with legacy V153 entities and the V2 lifecycle schema.
  */
 
@@ -1865,6 +1865,6 @@ if (!window.customCards.some((card) => card.type === "device-companion-card")) {
     type: "device-companion-card",
     name: "HomeAsset Companion 详情卡",
     preview: true,
-    description: "v1.5.1b16 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
+    description: "v1.5.1 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
   });
 }

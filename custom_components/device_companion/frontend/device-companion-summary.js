@@ -1,5 +1,5 @@
 /**
- * HomeAsset Companion Summary Card v1.5.1b16
+ * HomeAsset Companion Summary Card v1.5.1
  * Uses explicit net-investment, historical-average, and current-running-cost metrics.
  */
 
@@ -141,7 +141,7 @@ class DcsDetailSource {
 
   async loadDetail() {
     if (!customElements.get("device-companion-detail-dialog") || !customElements.get("device-companion-card")) {
-      await import("./device-companion-compact-card.js?v=1.5.1b16");
+      await import("./device-companion-compact-card.js?v=1.5.1");
     }
   }
 
@@ -1700,7 +1700,7 @@ if (!window.customCards.some((card) => card.type === "device-companion-summary-c
     type: "device-companion-summary-card",
     name: "HomeAsset Companion 资产大盘",
     preview: true,
-    description: "v1.5.1b16 支持资产搜索、状态筛选、净投入和陪伴天数排序、待办、管理员备份和只读恢复预检。",
+    description: "v1.5.1 支持资产搜索、状态筛选、净投入和陪伴天数排序、待办、管理员备份和只读恢复预检。",
   });
 }
 if (!window.customCards.some((card) => card.type === "device-companion-summary-narrow-card")) {

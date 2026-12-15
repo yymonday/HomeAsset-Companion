@@ -1,5 +1,5 @@
 /** HomeAsset Companion: independent glance card, with the original detail card. */
-import "./device-companion-card.js?v=1.5.1b16";
+import "./device-companion-card.js?v=1.5.1";
 import { dcImageThumbnail, dcImageEditorSection } from "./device-companion-images.js";
 
 const dcCompactEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));

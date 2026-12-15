@@ -1,6 +1,7 @@
 {
   "domain": "device_companion",
   "name": "HomeAsset Companion",
+  "categories": ["productivity_information"],
   "codeowners": ["@yymonday"],
   "config_flow": true,
   "dependencies": ["http"],
@@ -8,5 +9,5 @@
   "integration_type": "hub",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/yymonday/HomeAsset-Companion/issues",
-  "version": "1.5.1b16"
+  "version": "1.5.1"
 }
