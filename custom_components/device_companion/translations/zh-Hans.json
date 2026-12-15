@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "添加陪伴记录",
-        "description": "先选择业务类型。创建后可以修改展示分类，但不会把设备直接转换成服务或纪念事件。",
+        "description": "为实物选择所属分类。订阅选「虚拟服务」，收藏品选「纪念珍藏」，只记日期选「纪念事件」。创建后可调整实物分类。",
         "data": {
           "category": "记录类型"
         }
@@ -125,14 +125,21 @@
       "init": {
         "title": "陪伴记录设置",
         "menu_options": {
-          "edit_basic": "修改基础资料",
+          "edit_basic": "基础资料",
+          "manage_consumables": "耗材与提醒",
+          "manage_consumable": "添加耗材",
+          "manage_acc_select": "配件管理",
+          "manage_acc_add": "添加配件",
+          "service_notifications": "日历与到期提醒",
+          "manage_perk_select": "附加权益",
+          "manage_perk_add": "添加附加权益",
+          "manage_mem_select": "纪念单品",
+          "manage_mem_add": "添加纪念单品",
           "edit_payment": "付款与分期",
-          "manage_acc_select": "管理配件",
-          "manage_perk_select": "管理附加权益",
-          "manage_mem_select": "管理纪念单品",
-          "manage_consumables": "管理耗材",
-          "manage_lifecycle": "变更生命周期状态"
-        }
+          "edit_warranty": "主体保修与延保",
+          "manage_lifecycle": "生命周期"
+        },
+        "description": "**{item_name}**  \n{summary}\n\n{hint}"
       },
       "edit_basic": {
         "title": "修改基础资料",
@@ -142,7 +149,6 @@
           "purchase_date": "起始日期",
           "total_price": "主体金额或初始付款",
           "sync_to_calendar": "同步到 Home Assistant 日历",
-          "expiry_reminders": "到期提醒（提前 7 天、3 天及当天，09:00）",
           "sub_period": "续订周期",
           "plan_monthly_price": "套餐月费（参考）",
           "service_period_months": "当前付款覆盖月数",
@@ -153,7 +159,7 @@
           "is_wearing": "正在佩戴",
           "linked_price_entity": "参考价格实体"
         },
-        "description": "只修改本页资料。分期付款和结清信息在「付款与分期」管理；名称或图片修改不会清空历史费用。",
+        "description": "{billing_note}",
         "sections": {
           "appearance": {
             "name": "图片（可选）",
@@ -164,23 +170,40 @@
           }
         }
       },
+      "confirm_category": {
+        "title": "确认更换展示分类",
+        "description": "从「{previous}」改为「{next}」，详情卡的分类、配色和汇总分组将随之更新。\n\n仍为实体设备，保留实体编号、图片、分期、配件、耗材、保修、维修记录和生命周期历史。其他已填写的修改会一起保存。转换为订阅、珍藏或纪念事件需新建记录。",
+        "data": {
+          "confirm": "确认更换分类并保存本次修改"
+        }
+      },
+      "resolve_basic_conflict": {
+        "title": "资料已更新，请核对",
+        "description": "本次修改尚未保存。以下字段或关联账期已更新。\n\n{values}\n\n选择后将同时保存其他修改。关闭窗口会取消全部修改。",
+        "data": {
+          "resolution": "如何处理这组修改"
+        }
+      },
       "manage_acc_select": {
         "title": "选择配件",
         "data": {
           "selected_item": "配件"
-        }
+        },
+        "description": "「{item_name}」有 {count} 项配件。选择已有项目进行管理，或从列表末尾添加。"
       },
       "manage_perk_select": {
         "title": "选择附加权益",
         "data": {
           "selected_item": "权益"
-        }
+        },
+        "description": "「{item_name}」有 {count} 项附加权益。选择已有项目进行管理，或从列表末尾添加。"
       },
       "manage_mem_select": {
         "title": "选择纪念单品",
         "data": {
           "selected_item": "单品"
-        }
+        },
+        "description": "「{item_name}」有 {count} 项纪念单品。选择已有项目进行管理，或从列表末尾添加。"
       },
       "manage_acc_add": {
         "title": "添加配件",
@@ -200,7 +223,7 @@
             }
           }
         },
-        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
+        "description": "如有分期，下一步填写期数和利息。图片与卡片显示可展开设置。"
       },
       "manage_acc_edit": {
         "title": "编辑配件",
@@ -219,7 +242,7 @@
             }
           }
         },
-        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
+        "description": "图片与卡片显示可展开设置。关闭卡片显示会保留记录和费用。"
       },
       "manage_perk_add": {
         "title": "添加权益",
@@ -239,7 +262,7 @@
             }
           }
         },
-        "description": "跟随主服务续订时保留已有明确期限；关闭跟随后，下一步单独设置到期日。"
+        "description": "选择跟随主服务续订时，会保留已有明确期限。关闭跟随后，下一步单独设置到期日。"
       },
       "manage_perk_edit": {
         "title": "编辑权益",
@@ -259,7 +282,7 @@
             }
           }
         },
-        "description": "跟随主服务续订时保留已有明确期限；关闭跟随后，下一步单独设置到期日。"
+        "description": "选择跟随主服务续订时，会保留已有明确期限。关闭跟随后，下一步单独设置到期日。"
       },
       "manage_mem_add": {
         "title": "添加纪念单品",
@@ -279,7 +302,7 @@
             }
           }
         },
-        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
+        "description": "图片与卡片显示可展开设置。保存后可从项目列表修改状态或隐藏展示。"
       },
       "manage_mem_edit": {
         "title": "编辑纪念单品",
@@ -299,13 +322,14 @@
             }
           }
         },
-        "description": "这里只编辑基本资料；付款、状态变更和删除通过独立入口处理。"
+        "description": "图片与卡片显示可展开设置。关闭卡片显示会保留记录和费用。"
       },
       "edit_consumable_select": {
         "title": "选择耗材",
         "data": {
           "selected_consumable": "耗材"
-        }
+        },
+        "description": "「{item_name}」有 {count} 项耗材。选择已有项目进行管理，或从列表末尾添加。"
       },
       "edit_consumable_form": {
         "title": "编辑耗材资料",
@@ -345,7 +369,7 @@
       },
       "manage_lifecycle": {
         "title": "生命周期状态",
-        "description": "正常使用和闲置继续累计天数，历史日均继续计算。设备转为闲置或结束闲置时，自动记录日期与当时日均，可在卡片「日均详情」查看。封存、售出、报废、遗失、赠出或取消会冻结天数。仅选择二手售出后填写回收金额。",
+        "description": "**{item_name}** · {status}\n\n{hint}",
         "data": {
           "status": "变更为"
         }
@@ -390,14 +414,19 @@
       },
       "accessory_actions": {
         "title": "管理附属项目",
-        "description": "当前项目：{item_name}。资料、付款和状态分别管理。只想减少展示，可在「基础资料」的「图片与卡片显示」中隐藏此项目。",
+        "description": "{group} · **{item_name}** · {status}\n\n只想隐藏项目，可在基础资料中展开「图片与卡片显示」。",
         "menu_options": {
           "manage_acc_edit": "修改基础资料",
           "manage_perk_edit": "修改基础资料",
           "manage_mem_edit": "修改基础资料",
           "accessory_payment": "付款与分期",
-          "accessory_status": "变更当前状态",
-          "delete_accessory": "删除此项目"
+          "accessory_status": "生命周期",
+          "delete_accessory": "删除此项目",
+          "accessory_warranty": "配件保修与延保",
+          "manage_acc_select": "返回配件列表",
+          "manage_perk_select": "返回权益列表",
+          "manage_mem_select": "返回单品列表",
+          "init": "返回记录设置"
         }
       },
       "perk_expiration": {
@@ -408,19 +437,18 @@
         }
       },
       "manage_consumables": {
-        "title": "管理耗材",
-        "menu_options": {
-          "manage_consumable": "添加耗材",
-          "edit_consumable_select": "选择已有耗材"
-        }
+        "title": "耗材与提醒"
       },
       "consumable_actions": {
         "title": "管理耗材",
-        "description": "当前耗材：{item_name}。修改资料不会重置累计投入和更换记录。实际换新请回到详情卡登记。",
+        "description": "**{item_name}**\n\n修改资料保留累计投入和更换记录。实际换新请在详情卡登记。",
         "menu_options": {
           "edit_consumable_form": "修改基础资料与显示",
           "consumable_tracking": "设置追踪方式",
-          "delete_consumable": "删除此耗材"
+          "consumable_reminder": "低余量提醒",
+          "delete_consumable": "删除此耗材",
+          "manage_consumables": "返回耗材列表",
+          "init": "返回记录设置"
         }
       },
       "consumable_tracking": {
@@ -449,44 +477,89 @@
       },
       "accessory_status": {
         "title": "变更附属项目状态",
-        "description": "正常使用和闲置继续累计天数；封存、售出、报废、遗失、赠出或取消会冻结天数。仅选择二手售出后填写回收金额。",
+        "description": "**{item_name}** · {status}\n\n{hint}",
         "data": {
           "status": "变更为"
         }
       },
       "lifecycle_recovery": {
         "title": "登记售出回收金额",
-        "description": "确认后保存售出状态和实际回收金额，影响净投入；取消本页不会保存状态变更。",
+        "description": "将「{item_name}」记为已售出。回收金额会从净投入中扣除，关闭窗口会取消本次变更。",
         "data": {
           "recovery_amount": "实际回收金额"
         }
       },
       "delete_accessory": {
-        "title": "确认删除 {item_name}",
-        "description": "删除会移除该项目及其累计费用，并改变历史汇总，不可在此恢复。若只是不想展示，请取消并在基础资料中关闭显示。",
+        "title": "确认删除项目",
+        "description": "将删除{group}「{item_name}」和对应的购入费用，无法在此恢复。{effect}\n\n如需隐藏，请在基础资料中关闭卡片显示。",
         "data": {
           "confirm_delete": "我确认删除此项目及其本地记录"
         }
       },
       "delete_consumable": {
-        "title": "确认删除 {item_name}",
-        "description": "删除会移除该项目及其累计费用，并改变历史汇总，不可在此恢复。若只是不想展示，请取消并在基础资料中关闭显示。",
+        "title": "确认删除耗材",
+        "description": "将删除耗材「{item_name}」及其累计费用，历史汇总会改变，无法在此恢复。\n\n如需隐藏，请在基础资料中关闭卡片显示。",
         "data": {
           "confirm_delete": "我确认删除此项目及其本地记录"
+        }
+      },
+      "edit_warranty": {
+        "title": "主体保修与延保",
+        "description": "**{item_name}**\n\n填写或延长保修截止日，当天仍在保修期内。开启提醒后，HA 会在剩余 30 天、7 天、1 天和当天发送站内通知。勾选清除会移除日期、提醒和保修日历事件，保留维修历史。",
+        "data": {
+          "expires_on": "保修截止日",
+          "reminders": "开启保修提醒",
+          "clear": "清除保修设置（忽略上方日期）"
+        }
+      },
+      "accessory_warranty": {
+        "title": "配件保修与延保",
+        "description": "**{item_name}**\n\n填写或延长保修截止日，当天仍在保修期内。开启提醒后，HA 会在剩余 30 天、7 天、1 天和当天发送站内通知。勾选清除会移除日期、提醒和保修日历事件，保留维修历史。",
+        "data": {
+          "expires_on": "保修截止日",
+          "reminders": "开启保修提醒",
+          "clear": "清除保修设置（忽略上方日期）"
+        }
+      },
+      "consumable_reminder": {
+        "title": "耗材低余量提醒",
+        "description": "为「{item_name}」设置 HA 站内通知。周期耗材在当地上午 9 点检查，智能耗材按有效读数检查。余量达到或低于阈值时提醒一次，耗尽时再提醒一次。填 0 只提醒耗尽。闲置或停用期间暂停提醒。",
+        "data": {
+          "enabled": "开启低余量提醒",
+          "threshold": "余量阈值（0 至 99%）"
+        }
+      },
+      "service_notifications": {
+        "title": "日历与到期提醒",
+        "description": "两项可独立设置。修改提醒不会改变到期日、账期或付款记录。",
+        "data": {
+          "sync_to_calendar": "同步到 Home Assistant 日历",
+          "expiry_reminders": "到期提醒（提前 7 天、3 天及当天，09:00）"
         }
       }
     },
     "abort": {
       "settings_saved": "设置已保存",
+      "replacement_changed": "这项耗材的换新记录已更新，本次设置未保存。请重新打开跟踪设置，核对上次换新日期。",
+      "initial_payment_locked": "首笔付款已记账，本次修改未保存。请在详情卡「账单明细」中选择首笔付款，使用「更正」或「退款」。",
       "no_consumables": "当前记录没有耗材",
-      "item_not_found": "目标项目已不存在，请重新进入设置"
+      "item_not_found": "目标项目已不存在，请重新进入设置",
+      "repair_archive_invalid": "配件的维修归档不完整，未删除配件。请先核对维修历史。",
+      "warranty_changed": "保修资料或项目已变化，本次未保存。请重新打开保修设置核对。",
+      "consumable_reminder_changed": "耗材或提醒设置已变化，本次未保存。请重新打开该耗材的提醒设置。",
+      "invalid_history": "原记录格式异常，本次未保存。请在详情卡展开「数据检查」核对。",
+      "category_canceled": "已取消，本次修改均未保存。",
+      "category_changed": "业务类型或原分类已变化，或目标分类不适用。本次未保存，请重新打开设置核对。",
+      "delete_target_changed": "该项目已更新，本次未删除。请重新进入列表核对。",
+      "lifecycle_changed": "状态、到期日或回收金额已变化，本次未保存。请重新打开生命周期核对。"
     },
     "error": {
       "linked_entity_required": "关联实体模式必须选择一个实体",
       "cycle_required": "手动周期必须大于 0 天",
       "expiration_required": "自定义周期必须填写到期日",
       "expiration_before_start": "到期日不能早于起始日期",
-      "confirmation_required": "请明确勾选确认；不想删除可直接关闭本窗口"
+      "confirmation_required": "请明确勾选确认；不想删除可直接关闭本窗口",
+      "invalid_warranty": "请选择有效的保修截止日，不能早于购入日期。"
     }
   }
 }

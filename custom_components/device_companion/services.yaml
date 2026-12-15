@@ -1,3 +1,210 @@
+diagnose_record:
+  name: 检查记录数据
+  description: 只读检查一条记录的金额、日期、实体关联和历史。返回问题位置与建议，不改写配置。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+          integration: device_companion
+
+record_repair:
+  name: 登记维修
+  description: 记录已发生的维修，只累计实际支出。免费维修也保留记录。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    request_id:
+      name: 本次请求编号
+      description: 每次操作使用独立编号，重试时沿用原编号和原参数。
+      required: true
+      selector:
+        text:
+    accessory_id:
+      name: 配件 ID
+      description: 留空表示主体，配件请填写 accessories_list 中对应的 id。
+      selector:
+        text:
+    expected_revision:
+      name: 登记前的维修历史版本
+      description: 可填写主体的 repair_revision，防止其他页面已登记后重复记账。
+      selector:
+        text:
+    repaired_on:
+      name: 维修日期
+      required: true
+      selector:
+        date:
+    fault:
+      name: 故障原因
+      required: true
+      selector:
+        text:
+    work:
+      name: 维修内容
+      required: true
+      selector:
+        text:
+    cost:
+      name: 本次实付总额
+      description: 免费维修填 0。最多两位小数，不重复计入已登记的配件和耗材费用。
+      required: true
+      selector:
+        number:
+          min: 0
+          step: 0.01
+          mode: box
+          unit_of_measurement: 元
+    covered:
+      name: 保内免费维修
+      description: 仅在保修承担全部费用时开启，实付须为零。
+      selector:
+        boolean:
+
+correct_repair:
+  name: 更正维修
+  description: 保留旧记录并保存更正后的完整维修资料。费用按最新实付总额计算。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    request_id:
+      name: 本次请求编号
+      description: 每次操作使用独立编号，重试时沿用原编号和原参数。
+      required: true
+      selector:
+        text:
+    repair_id:
+      name: 原维修编号
+      required: true
+      selector:
+        text:
+    expected_revision:
+      name: 当前维修版本
+      description: 该笔维修最近一次有效记录的 id。
+      required: true
+      selector:
+        text:
+    reason:
+      name: 本次操作原因
+      required: true
+      selector:
+        text:
+    repaired_on:
+      name: 维修日期
+      required: true
+      selector:
+        date:
+    fault:
+      name: 故障原因
+      required: true
+      selector:
+        text:
+    work:
+      name: 维修内容
+      required: true
+      selector:
+        text:
+    cost:
+      name: 本次实付总额
+      description: 免费维修填 0。最多两位小数，不重复计入已登记的配件和耗材费用。
+      required: true
+      selector:
+        number:
+          min: 0
+          step: 0.01
+          mode: box
+          unit_of_measurement: 元
+    covered:
+      name: 保内免费维修
+      description: 仅在保修承担全部费用时开启，实付须为零。
+      selector:
+        boolean:
+
+void_repair:
+  name: 撤销维修记录
+  description: 保留维修历史，将这一笔移出有效次数和费用合计。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    request_id:
+      name: 本次请求编号
+      description: 每次操作使用独立编号，重试时沿用原编号和原参数。
+      required: true
+      selector:
+        text:
+    repair_id:
+      name: 原维修编号
+      required: true
+      selector:
+        text:
+    expected_revision:
+      name: 当前维修版本
+      description: 该笔维修最近一次有效记录的 id。
+      required: true
+      selector:
+        text:
+    reason:
+      name: 本次操作原因
+      required: true
+      selector:
+        text:
+
+set_warranty:
+  name: 设置保修或延保
+  description: 设置独立的保修截止日。原有订阅或配件到期日不变。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    request_id:
+      name: 本次请求编号
+      description: 每次操作使用独立编号，重试时沿用原编号和原参数。
+      required: true
+      selector:
+        text:
+    accessory_id:
+      name: 配件 ID
+      description: 留空表示主体，配件请填写 accessories_list 中对应的 id。
+      selector:
+        text:
+    expected_revision:
+      name: 保存前的保修版本
+      description: 填写对应主体或配件的 warranty.revision，首次设置填字符串 0。
+      required: true
+      selector:
+        text:
+    expires_on:
+      name: 保修截止日
+      description: 截止当天仍在保修期。清除保修时省略。
+      selector:
+        date:
+    reminders:
+      name: 开启保修到期站内提醒
+      description: 到期前 30 天、7 天、1 天及当天提醒。省略时保留原设置。
+      selector:
+        boolean:
+    clear:
+      name: 清除保修日期和提醒
+      selector:
+        boolean:
+
 adjust_service_bill:
   name: 退款或更正订阅账单
   description: 保留原账单并新增关联更正记录。金额按差额调整；更正实际付款日期时替换原账期，按原覆盖月数重算到期日。退款不改变账期，套餐月费不变。仅记账，不向平台申请退款。已有退款的账单不能更正。
@@ -38,6 +245,11 @@ adjust_service_bill:
       description: 默认今天，不得早于原付款或已有调整日期，也不能晚于今天。
       selector:
         date:
+    confirmed_original_amount:
+      name: 已核对的历史原金额
+      description: 仅首次更正超过两位小数的历史账单时填写。按账单原值完整填写，保留所有小数。
+      selector:
+        text:
     corrected_paid_at:
       name: 更正后的实际付款日期
       description: 仅 correction 使用，可早于原错误付款日期，但不得早于服务首次起始日或晚于今天。付款日期就是该订阅账期起点，按原覆盖月数重算到期日；只改日期时金额填写当前更正后的原付款总额。留空只更正金额。
@@ -55,10 +267,108 @@ adjust_service_bill:
       selector:
         text:
 
+preview_adjustment_reversal:
+  name: 预览撤销账单调整
+  description: 只读核对撤销前后的账单净额、付款日期、主服务到期日及联动权益数量，返回 expected_revision 供确认时复核。
+  fields:
+    entity_id:
+      name: 陪伴实体
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    bill_id:
+      name: 原账单 ID
+      required: true
+      selector:
+        text:
+    adjustment_id:
+      name: 待撤销的调整 ID
+      description: 该原账单最新一条仍生效的退款或更正记录的 ID。
+      required: true
+      selector:
+        text:
+
+reverse_service_adjustment:
+  name: 撤销一笔退款或更正
+  description: 仅登记反向流水，保留原记录。不会向任何平台付款或发起退款。
+  fields:
+    entity_id:
+      name: 陪伴实体
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    bill_id:
+      name: 原账单 ID
+      required: true
+      selector:
+        text:
+    adjustment_id:
+      name: 待撤销的调整 ID
+      description: 该原账单最新一条仍生效的退款或更正记录的 ID。
+      required: true
+      selector:
+        text:
+    expected_revision:
+      name: 撤销预览凭据
+      description: 从本次 preview_adjustment_reversal 的响应中原样填写。
+      required: true
+      selector:
+        text:
+    description:
+      name: 撤销原因
+      required: true
+      selector:
+        text:
+    request_id:
+      name: 撤销请求编号
+      description: 每次撤销使用独立编号，断线重试时沿用原编号和原参数。
+      required: true
+      selector:
+        text:
+
+preview_renewal:
+  name: 预览续订日期
+  description: 只读核对原到期日、新到期日及重叠天数。返回的 expected_renewal 可用于提交时复核账期。
+  fields:
+    entity_id:
+      name: 陪伴实体
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    paid_at:
+      name: 实际付款日期
+      selector:
+        date:
+    months:
+      name: 覆盖月数
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          mode: box
+    expiration_date:
+      name: 指定新到期日
+      selector:
+        date:
+
 renew_service:
   name: 续订服务
-  description: 为虚拟服务增加一期费用并延长到期日。
+  description: 登记续费及新的有效期。填写实际付款日期时从该日起算，可能缩短有效期。
   fields:
+    expected_renewal:
+      name: 续订预览校验值
+      description: 从预览动作获取，提交时复核最新账期。旧自动化可以省略。
+      selector:
+        text:
+    confirm_shortening:
+      name: 确认缩短有效期
+      description: 使用预览且新到期日更早时需确认。
+      selector:
+        boolean:
     request_id:
       name: 付款请求编号
       description: 同一笔付款重试请沿用相同编号，避免重复记账；编号不可用于不同付款。
@@ -204,9 +514,49 @@ record_service_charge:
       selector:
         text:
 
+set_consumable_reminder:
+  name: 设置耗材低余量提醒
+  description: 按耗材设置 HA 站内通知。只更新提醒设置，保留换新日期和费用。
+  fields:
+    entity_id:
+      name: 主体陪伴传感器
+      required: true
+      selector:
+        entity:
+          domain: sensor
+    cons_id:
+      name: 耗材 ID
+      description: 填写主体 consumables_list 中对应的 id。
+      required: true
+      selector:
+        text:
+    enabled:
+      name: 开启低余量提醒
+      required: true
+      selector:
+        boolean:
+    threshold:
+      name: 余量阈值
+      description: 余量达到或低于此值时提醒。填 0 仅在耗尽或周期到期时提醒。
+      required: true
+      example: 10
+      selector:
+        number:
+          min: 0
+          max: 99
+          step: 1
+          mode: box
+          unit_of_measurement: "%"
+    expected_revision:
+      name: 当前提醒设置版本
+      description: 填写耗材的 low_reminder.revision，首次设置填字符串 0。
+      required: true
+      selector:
+        text:
+
 replace_consumable:
   name: 确认更换耗材
-  description: 记录耗材更换日期和本次实际费用。
+  description: 记录耗材更换日期和实际费用。需要重试时请复用原请求编号和原参数。
   fields:
     entity_id:
       name: 陪伴实体
@@ -219,9 +569,21 @@ replace_consumable:
       required: true
       selector:
         text:
+    request_id:
+      name: 请求编号
+      description: 每次换新使用独立编号。同一编号原样重试只记一次，省略时每次调用均记账。
+      required: false
+      selector:
+        text:
+    expected_revision:
+      name: 确认时的换新版本
+      description: 填写耗材的 replacement_revision。若已发生另一次换新，将停止本次登记并提示核对。
+      required: false
+      selector:
+        text:
     cost:
       name: 本次费用
-      description: 留空时使用耗材默认价格。
+      description: 省略时使用耗材默认价格。免费换新填 0，金额最多两位小数。
       required: false
       selector:
         number:

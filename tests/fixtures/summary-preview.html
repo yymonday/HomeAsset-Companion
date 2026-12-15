@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>汇总卡宽度验证 · 模拟数据</title>
+<style>
+body{margin:24px;background:#f7f8fa;font:16px system-ui;color:#222}
+section{margin-bottom:24px;max-width:100%}h1{font-size:20px}h2{font-size:14px}
+device-companion-summary-card{display:block}ha-card{display:block}
+.dark{--card-background-color:#202124;--primary-text-color:#eee;--secondary-text-color:#bbb;--secondary-background-color:#363638}
+</style>
+<h1>汇总卡宽度验证 · 仅本地模拟</h1>
+<script type="module">
+import '/custom_components/device_companion/frontend/device-companion-summary.js?summary-layout-20261112';
+for(const [width,dark] of [[480,false],[960,false],[320,false],[480,true]]){
+ const section=document.createElement('section');section.style.width=width+'px';section.classList.toggle('dark',dark);
+ section.innerHTML=`<h2>${width}px 卡片 / ${dark?'深色':'浅色'} / 同一桌面视口</h2>`;
+ const card=document.createElement('device-companion-summary-card');section.append(card);document.body.append(section);
+ card.setConfig({title:'我的家庭资产'});
+ card.hass={states:{'sensor.example_pei_ban':{state:'100',attributes:{integration_domain:'device_companion',kind:'asset',category:'数码产品',friendly_name:'模拟手机',net_investment:105494.66,total_recovery:0,total_consumable_cost:1536,historical_monthly_cost:23624.56,current_monthly_cost:1046.8,total_saved_value:216}}}};
+}
+</script>
+</html>

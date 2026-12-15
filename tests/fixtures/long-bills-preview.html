@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>订阅账单 · 独立预览</title>
+<style>
+  body { margin:0; color:#333; background:#f7f8fa; font:15px/1.5 system-ui; }
+  body.dark { color-scheme:dark; color:#eee; background:#151618; --card-background-color:#202124; --primary-text-color:#eee; --secondary-text-color:#bbb; --secondary-background-color:#353638; }
+  header { max-width:740px; margin:auto; padding:16px; }
+  h1 { font-size:19px; margin:0; }
+  nav { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  button,select { padding:8px 10px; min-height:44px; font:inherit; color:inherit; background:var(--card-background-color,white); border:1px solid #8887; border-radius:9px; }
+  output { display:block; margin-top:12px; font-size:14px; }
+  device-companion-card { display:block; margin:8px auto 32px; max-width:100%; }
+</style>
+<header>
+  <h1>订阅账单 · 独立预览</h1>
+  <p>仅使用合成账单。每笔 10 元，可试翻页、切换宽度和导出。此页没有连接 Home Assistant，无法保存付款。</p>
+  <nav>
+    <label>账单 <select id="count"><option>10</option><option>100</option><option selected>500</option></select> 笔</label>
+    <label>卡宽 <select id="width"><option>320</option><option selected>390</option><option>480</option><option>720</option></select></label>
+    <button id="theme">切换明暗</button>
+    <button id="refresh">模拟无关刷新</button>
+    <label><input type="checkbox" id="restored">仅收到历史摘要</label>
+  </nav>
+  <output id="check" aria-live="polite"></output>
+</header>
+<device-companion-card></device-companion-card>
+<script type="module">
+  import '../../custom_components/device_companion/frontend/device-companion-card.js';
+  const get = id => document.getElementById(id);
+  const card = document.querySelector('device-companion-card');
+  const entity = 'sensor.test_subscription';
+  const node = id => card.shadowRoot.getElementById(id);
+  const fixtureError = async () => { throw new Error('独立预览不保存付款'); };
+  const hass = {states:{},callWS:fixtureError,callService:fixtureError};
+  card.setConfig({entity});
+  const iso = offset => new Date(Date.UTC(2026,11+offset,1)).toISOString().slice(0,10);
+
+  function render() {
+    const count = Number(get('count').value);
+    get('restored').disabled = count === 10;
+    if (count === 10) get('restored').checked = false;
+    const payments = Array.from({length:count}, (_,i) => {
+      const date = iso(i-count+1);
+      return {id:'payment_'+String(i).padStart(12,'0'),payment_type:i?'renewal':'initial',amount:10,
+        paid_at:date,period_start:date,period_end:iso(i-count+2),months_covered:1,description:'续订服务'};
+    });
+    const attrs = {
+      integration_domain:'device_companion',friendly_name:'模拟订阅',category:'虚拟服务',kind:'service',
+      status:'active',stored_status:'active',purchase_date:payments[0].paid_at,today:'2026-12-13',
+      current_period_start:iso(0),expiration_date:iso(1),service_remain_days:19,service_percent:61,
+      service_period_months:1,plan_monthly_price:10,current_monthly_cost:10,current_period_total_cost:10,
+      main_net_investment:count*10,net_investment:count*10,gross_investment:count*10,
+    };
+    if (count > 10) Object.assign(attrs,{service_history_mode:'summary',service_payment_count:count,
+      service_charge_count:0, service_adjustment_count:0});
+    if (!get('restored').checked) Object.assign(attrs,{service_payments:payments,service_charges:[],service_adjustments:[]});
+    hass.states[entity]={state:String((Date.parse(attrs.today)-Date.parse(attrs.purchase_date))/86400000),attributes:attrs};
+    card.hass=hass;
+    node('bill-history').open=true;
+    check();
+  }
+  function check() {
+    requestAnimationFrame(()=>{
+      const ids=['bill-history','bill-pager','bill-rows','bill-range','bill-info'];
+      const overflow=ids.filter(id=>node(id).scrollWidth > node(id).clientWidth+1);
+      const count=node('bill-rows').querySelectorAll('.bill-row').length;
+      const expected=get('restored').checked ? 0 : Math.min(Number(get('count').value),20);
+      const issues=[];
+      if (overflow.length) issues.push('横向溢出 '+overflow.join('、'));
+      if (count!==expected) issues.push('预期 '+expected+' 行');
+      if (node('bill-export').disabled!==get('restored').checked) issues.push('导出状态异常');
+      get('check').textContent='实际宽度 '+card.clientWidth+' px · 当前页 '+count+' 行 · '+(issues.join('，')||'当前页行数、导出开关与横向宽度正常');
+    });
+  }
+  const resize=()=>{card.style.width=get('width').value+'px';check();};
+  get('width').onchange=resize;
+  get('count').onchange=get('restored').onchange=render;
+  get('theme').onclick=()=>{document.body.classList.toggle('dark');check();};
+  get('refresh').onclick=()=>{card.hass={...hass};check();};
+  render();
+  resize();
+  node('bill-pager').addEventListener('click',check);
+  node('bill-page').addEventListener('change',check);
+  window.addEventListener('resize',check);
+</script>
+</html>

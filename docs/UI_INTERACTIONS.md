@@ -20,6 +20,15 @@ FORM：用户指定的局部组件扩展，无概念抽签；新增独立 Lovela
 
 FINISH：unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+## b16 配置入口
+
+1. 记录设置显示当前对象、状态、可管理数量和业务提示。只有纪念事件直接进入资料表单。订阅的日历与提醒独立于账期修改。
+2. 现有项目直接选择，没有可管理项目时进入新增。重名显示编号，隐藏项目标记「卡片已隐藏」。编号缺失或重复的项目保留原数据并提示检查。
+3. 项目操作页可返回列表或主设置。列表无默认选择，末尾提供添加和返回。操作中途关闭窗口不保存草稿。删除进入独立确认页，提交前重新核对目标。
+4. 汇总卡按名称、分类和状态筛选。更改排序或条件回到前五项，实体刷新保留已选条件。展开详情后返回原行，行已消失时回到结果说明。
+
+见[b16 核对记录](TEST_SETTINGS_b16.md)。
+
 ## 行为与验证
 
 - 原详情卡尺寸、配置默认值和 DOM 不因增加小卡而改变；两类卡可同时存在。

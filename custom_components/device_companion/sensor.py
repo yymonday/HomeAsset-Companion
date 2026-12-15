@@ -11,12 +11,14 @@ from typing import Any
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_change,
 )
+from homeassistant.helpers.json import json_bytes
 
 from .const import (
     CONF_ACCESSORIES_LIST,
@@ -43,7 +45,6 @@ from .const import (
     CONF_RECOVERY_AMOUNT,
     CONF_STATUS_CHANGED_AT,
     CONF_STORY,
-    CONF_SUB_PERIOD,
     CONF_SERVICE_CHARGES,
     CONF_SERVICE_PAYMENTS,
     CONF_SERVICE_PERIOD_MONTHS,
@@ -59,26 +60,45 @@ from .const import (
     STATUS_EXPIRED,
     STATUS_IDLE,
     STATUS_SOLD,
-    SUB_PERIOD_MONTHS,
-    TRACKING_MODE_SMART,
+)
+from .consumables import (
+    RESET_LOW_LIMIT,
+    UNAVAILABLE_STATES,
+    consumable_metrics as _consumable_metrics,
+    is_smart as _consumable_is_smart,
+    linked_source,
+    smart_percent,
+    waiting_for_reset,
 )
 from .helpers import (
+    active_adjustments,
+    configured_months,
     effective_service_records,
     infer_kind,
     is_terminal_status,
     legacy_status,
     perk_period,
+    record_replacement,
     safe_date,
     safe_float,
     safe_int,
     safe_record_list,
     status_label,
     today_local,
+    unique_children,
 )
+from .maintenance import REMOVED, REPAIRS, RepairLedger, warranty_state
 
 _LOGGER = logging.getLogger(__name__)
 DAYS_PER_MONTH = 30.4375
-UNAVAILABLE_STATES = {"unknown", "unavailable", "none", ""}
+# HA Recorder drops *all* state attributes above this encoded size. Keep the
+# integration independent of the optional recorder component and its database.
+_HISTORY_ATTR_LIMIT = 16 * 1024
+_BILL_COUNTS = {
+    CONF_SERVICE_PAYMENTS: "service_payment_count",
+    CONF_SERVICE_CHARGES: "service_charge_count",
+    "service_adjustments": "service_adjustment_count",
+}
 
 
 async def async_setup_entry(
@@ -87,14 +107,17 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up all entities for one record."""
-    entities: list[SensorEntity] = [DeviceCompanionSensor(entry)]
+    main = DeviceCompanionSensor(entry)
+    if mode := main.billing_history_mode(hass):
+        main = _SummaryHistorySensor(entry, mode)
+    entities: list[SensorEntity] = [main]
     entities.extend(
         ConsumableSensor(entry, item)
-        for item in safe_record_list(entry.options.get(CONF_CONSUMABLES_LIST))
+        for item in unique_children(entry.options.get(CONF_CONSUMABLES_LIST))
     )
     entities.extend(
         AccessorySensor(entry, item)
-        for item in safe_record_list(entry.options.get(CONF_ACCESSORIES_LIST))
+        for item in unique_children(entry.options.get(CONF_ACCESSORIES_LIST))
     )
     async_add_entities(entities)
 
@@ -164,84 +187,12 @@ def _installment_state(
     }
 
 
-def _consumable_is_smart(item: dict[str, Any]) -> bool:
-    """Explicit manual mode wins; infer linked tracking only for legacy records."""
-    mode = item.get("tracking_mode")
-    return mode == TRACKING_MODE_SMART or (not mode and bool(item.get(CONF_LINKED_ENTITY)))
-
-
-def _consumable_metrics(hass: HomeAssistant, item: dict[str, Any], today) -> dict[str, Any]:
-    linked_id = item.get(CONF_LINKED_ENTITY, "")
-    is_smart = _consumable_is_smart(item)
-    price = max(0.0, safe_float(item.get("price")))
-    last_replace = safe_date(item.get("last_replace"), today)
-    days_elapsed = max(1, (today - last_replace).days)
-    cycle = max(0, safe_int(item.get("cycle")))
-
-    percent: float | None
-    remain: str
-    current_daily = 0.0
-    available = True
-    source_state = ""
-
-    if is_smart:
-        state = hass.states.get(linked_id) if linked_id else None
-        if state is None or state.state.lower() in UNAVAILABLE_STATES:
-            percent = None
-            remain = "实体不可用"
-            available = False
-        else:
-            source_state = state.state
-            normalized = state.state.lower()
-            if normalized == "on":
-                percent = 0.0
-                remain = "已耗尽"
-                current_daily = price / cycle if cycle > 0 else 0.0
-            elif normalized == "off":
-                percent = 100.0
-                remain = "状态正常"
-                current_daily = price / cycle if cycle > 0 else 0.0
-            else:
-                try:
-                    percent = max(0.0, min(100.0, float(state.state)))
-                    remain = "实体同步"
-                    consumed_value = price * ((100.0 - percent) / 100.0)
-                    current_daily = consumed_value / days_elapsed
-                except (TypeError, ValueError):
-                    percent = None
-                    remain = "状态无法解析"
-                    available = False
-    else:
-        cycle = max(1, cycle)
-        remaining_days = max(0, cycle - days_elapsed)
-        percent = max(0.0, min(100.0, round(remaining_days / cycle * 100)))
-        remain = f"{remaining_days} 天"
-        current_daily = price / cycle
-
-    return {
-        "id": item.get("id", ""),
-        "name": item.get("name", "耗材"),
-        "price": price,
-        "image": item.get("image", ""),
-        "show_on_card": item.get("show_on_card", True),
-        "remain": remain,
-        "percent": percent,
-        "daily_cost": round(current_daily, 2),
-        "current_daily_cost": round(current_daily, 4),
-        "is_smart": is_smart,
-        "tracking_available": available,
-        "source_state": source_state,
-        "replacement_due": percent is not None and percent <= 10,
-        "auto_record_replacement": item.get(CONF_AUTO_RECORD_REPLACEMENT, False),
-        "last_replace": str(last_replace),
-        "accumulated_cost": max(0.0, safe_float(item.get("accumulated_cost", price))),
-    }
-
-
 class DeviceCompanionSensor(SensorEntity):
     """Main lifecycle and financial summary sensor."""
 
     _attr_icon = "mdi:calendar-heart"
+    # The live ledger grows with use. Keep history bounded to counts and money.
+    _unrecorded_attributes = frozenset({REPAIRS})
     _attr_should_poll = False
 
     def __init__(self, entry: ConfigEntry) -> None:
@@ -269,14 +220,12 @@ class DeviceCompanionSensor(SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Subscribe to linked entities and the local midnight boundary."""
         linked_entities = {
-            item.get(CONF_LINKED_ENTITY)
-            for item in safe_record_list(
-                self._entry.options.get(CONF_CONSUMABLES_LIST)
-            )
-            if item.get(CONF_LINKED_ENTITY) and _consumable_is_smart(item)
+            source
+            for item in safe_record_list(self._entry.options.get(CONF_CONSUMABLES_LIST))
+            if (source := linked_source(item))
         }
         linked_price = self._entry.options.get(CONF_LINKED_PRICE_ENTITY)
-        if linked_price:
+        if isinstance(linked_price, str) and linked_price:
             linked_entities.add(linked_price)
 
         if linked_entities:
@@ -326,63 +275,33 @@ class DeviceCompanionSensor(SensorEntity):
                 continue
             if not self._is_replacement_reset(old_state.state, new_state.state):
                 continue
-            task = self.hass.async_create_task(self._async_handle_detected_reset(item))
+            task = self.hass.async_create_task(self._async_handle_detected_reset(item, old_state.state))
             self._replacement_reset_tasks.add(task)
             task.add_done_callback(self._replacement_reset_tasks.discard)
 
     @staticmethod
     def _is_replacement_reset(old_value: str, new_value: str) -> bool:
-        old_normalized = str(old_value).lower()
-        new_normalized = str(new_value).lower()
+        old_normalized = str(old_value).strip().lower()
+        new_normalized = str(new_value).strip().lower()
         if old_normalized in UNAVAILABLE_STATES or new_normalized in UNAVAILABLE_STATES:
             return False
         if old_normalized == "on" and new_normalized == "off":
             return True
-        try:
-            return float(old_value) <= 20.0 and float(new_value) >= 90.0
-        except (TypeError, ValueError):
-            return False
+        old, new = smart_percent(old_value), smart_percent(new_value)
+        return old is not None and new is not None and old <= RESET_LOW_LIMIT and new >= 90.0
 
-    async def _async_handle_detected_reset(self, item: dict[str, Any]) -> None:
+    async def _async_handle_detected_reset(self, item: dict[str, Any], previous=None) -> None:
         cons_id = item.get("id", "")
-        if not cons_id or cons_id in self._replacement_reset_inflight:
+        if not isinstance(cons_id, str) or not cons_id.strip() or cons_id in self._replacement_reset_inflight:
             return
 
         self._replacement_reset_inflight.add(cons_id)
         try:
-            latest = self.hass.config_entries.async_get_entry(self._entry.entry_id)
-            latest_item = next(
-                (
-                    candidate
-                    for candidate in safe_record_list(
-                        latest.options.get(CONF_CONSUMABLES_LIST) if latest else None
-                    )
-                    if candidate.get("id") == cons_id
-                ),
-                None,
-            )
-            if latest_item is None or not _consumable_is_smart(latest_item):
+            latest_item = await self._async_mark_detected_reset(item, previous)
+            if latest_item is None or latest_item.get(CONF_AUTO_RECORD_REPLACEMENT, False):
                 return
-            if latest_item.get("last_detected_reset") == str(today_local()):
-                return
-
             name = latest_item.get("name", "耗材")
             price = max(0.0, safe_float(latest_item.get("price")))
-            if latest_item.get(CONF_AUTO_RECORD_REPLACEMENT, False):
-                await self.hass.services.async_call(
-                    DOMAIN,
-                    "replace_consumable",
-                    {
-                        "entity_id": self.entity_id,
-                        "cons_id": cons_id,
-                        "cost": price,
-                    },
-                    blocking=True,
-                )
-                return
-
-            if not await self._async_mark_detected_reset(cons_id):
-                return
 
             self.hass.bus.async_fire(
                 "device_companion_consumable_replacement_detected",
@@ -417,37 +336,87 @@ class DeviceCompanionSensor(SensorEntity):
         finally:
             self._replacement_reset_inflight.discard(cons_id)
 
-    async def _async_mark_detected_reset(self, cons_id: str) -> bool:
-        """Persist a manual detection marker under the entry write lock."""
+    async def _async_mark_detected_reset(self, observed: dict, previous=None) -> dict | None:
+        """Recheck the reset and write its marker and optional cost atomically."""
         locks = self.hass.data.setdefault(DOMAIN, {}).setdefault(DATA_LOCKS, {})
         lock = locks.setdefault(self._entry.entry_id, asyncio.Lock())
-        detected_date = str(today_local())
-
         async with lock:
             latest = self.hass.config_entries.async_get_entry(self._entry.entry_id)
             if latest is None:
-                return False
+                return None
             options = deepcopy(dict(latest.options))
-            consumables = deepcopy(
-                safe_record_list(options.get(CONF_CONSUMABLES_LIST))
-            )
-            target = next(
-                (candidate for candidate in consumables if candidate.get("id") == cons_id),
-                None,
-            )
-            if target is None or target.get("last_detected_reset") == detected_date:
-                return False
-            target["last_detected_reset"] = detected_date
-            options[CONF_CONSUMABLES_LIST] = consumables
+            matches = [
+                item for item in safe_record_list(options.get(CONF_CONSUMABLES_LIST))
+                if item.get("id") == observed.get("id")
+            ]
+            if len(matches) != 1:
+                return None
+            target = matches[0]
+            today = today_local()
+            if (
+                not _consumable_is_smart(target)
+                or waiting_for_reset(observed)
+                or waiting_for_reset(target)
+                or target.get(CONF_LINKED_ENTITY) != observed.get(CONF_LINKED_ENTITY)
+                or target.get(CONF_AUTO_RECORD_REPLACEMENT, False) != observed.get(CONF_AUTO_RECORD_REPLACEMENT, False)
+                or target.get("replacement_revision") != observed.get("replacement_revision")
+                or target.get("last_detected_reset") == str(today)
+            ):
+                return None
+            if previous is not None:
+                # A transient high may be gone by the time another writer releases the lock.
+                state = self.hass.states.get(linked_source(target))
+                if state is None or not self._is_replacement_reset(previous, state.state):
+                    return None
+            if target.get(CONF_AUTO_RECORD_REPLACEMENT, False):
+                try:
+                    record_replacement(target, target.get("price", 0), today)
+                except ValueError as err:
+                    _LOGGER.warning("无法自动登记耗材 %s 的换新费用，%s", target["id"], err)
+                    return None
+            else:
+                target["last_detected_reset"] = str(today)
             self.hass.config_entries.async_update_entry(latest, options=options)
-            return True
+            return target
 
-    def _compute(self, *, today: date | None = None) -> tuple[int, dict[str, Any]]:
+    def billing_history_mode(self, hass: HomeAssistant) -> str | None:
+        """Estimate Recorder's snapshot at setup, before HA attaches the entity."""
+        if infer_kind(self._entry.data) != KIND_SERVICE or not any(
+            self._entry.options.get(key) for key in _BILL_COUNTS
+        ):
+            return None
+
+        _, attrs = self._compute(hass=hass)
+        if not any(attrs[key] for key in _BILL_COUNTS):
+            return None
+        # Include HA's own metadata, including a user-renamed sensor on reload.
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, self._attr_unique_id)
+        previous = registry.async_get(entity_id) if entity_id else None
+        attrs["friendly_name"] = (previous and previous.name) or self._attr_name
+        attrs["icon"] = (previous and previous.icon) or self._attr_icon
+        if picture := self.entity_picture:
+            attrs["entity_picture"] = picture
+        if len(json_bytes(attrs)) <= _HISTORY_ATTR_LIMIT:
+            return None
+
+        # The preview owns this dict. Never trim the source records or hide
+        # unrelated attributes to force an oversized non-billing payload to fit.
+        for key, count_key in _BILL_COUNTS.items():
+            attrs[count_key] = len(attrs.pop(key))
+        attrs["service_history_mode"] = "summary"
+        return "oversized" if len(json_bytes(attrs)) > _HISTORY_ATTR_LIMIT else "summary"
+
+    def _compute(
+        self, *, today: date | None = None, hass: HomeAssistant | None = None
+    ) -> tuple[int, dict[str, Any]]:
+        hass = hass if hass is not None else self.hass
         today = today if today is not None else today_local()
         data = dict(self._entry.data)
         options = dict(self._entry.options)
         kind = infer_kind(data)
         category = data.get(CONF_CATEGORY, "其他类别")
+        renewal_months = configured_months(options) or 1
         purchase_date = safe_date(data.get(CONF_PURCHASE_DATE), today)
         expiration_date = safe_date(options.get(CONF_EXPIRATION_DATE))
 
@@ -456,11 +425,7 @@ class DeviceCompanionSensor(SensorEntity):
             STATUS_ACTIVE,
             STATUS_CANCELED,
         ):
-            _LOGGER.warning(
-                "Invalid lifecycle status %s for service entry %s; treating it as active",
-                stored_status,
-                self._entry.entry_id,
-            )
+            # The setup diagnostic logs the field once without exposing raw values.
             stored_status = STATUS_ACTIVE
         status = _effective_status(stored_status, kind, expiration_date, today)
         end_date = _record_end_date(
@@ -477,7 +442,7 @@ class DeviceCompanionSensor(SensorEntity):
         main_cash_cost = base_purchase + accumulated_service_cost
         service_adjustments = safe_record_list(options.get("service_adjustments")) if kind == KIND_SERVICE else []
         bill_adjustments = {}
-        for adjustment in service_adjustments:
+        for adjustment in active_adjustments(service_adjustments):
             bill_id = adjustment.get("bill_id")
             if isinstance(bill_id, str):
                 bill_adjustments[bill_id] = bill_adjustments.get(bill_id, 0.0) + safe_float(adjustment.get("amount"))
@@ -508,12 +473,14 @@ class DeviceCompanionSensor(SensorEntity):
             if stored_status == STATUS_SOLD
             else 0.0
         )
-        net_main_investment = main_cash_cost + interest + early_fee - main_recovery
+        repairs = RepairLedger(options) if kind == KIND_ASSET else None
+        main_repairs = float(repairs.costs.get("", 0)) if repairs else 0.0
+        net_main_investment = main_cash_cost + interest + early_fee + main_repairs - main_recovery
 
         current_reference_value = base_purchase
         linked_price_entity = options.get(CONF_LINKED_PRICE_ENTITY, "")
-        if kind == KIND_MEMORIAL and linked_price_entity:
-            linked_state = self.hass.states.get(linked_price_entity)
+        if kind == KIND_MEMORIAL and isinstance(linked_price_entity, str) and linked_price_entity:
+            linked_state = hass.states.get(linked_price_entity)
             if linked_state and linked_state.state.lower() not in UNAVAILABLE_STATES:
                 current_reference_value = safe_float(
                     linked_state.state, 1.0
@@ -523,7 +490,7 @@ class DeviceCompanionSensor(SensorEntity):
         total_consumable_cost = 0.0
         current_consumable_daily = 0.0
         for source in safe_record_list(options.get(CONF_CONSUMABLES_LIST)):
-            metrics = _consumable_metrics(self.hass, source, today)
+            metrics = _consumable_metrics(hass, source, today)
             processed_consumables.append(metrics)
             total_consumable_cost += metrics["accumulated_cost"]
             current_consumable_daily += metrics["current_daily_cost"]
@@ -533,6 +500,7 @@ class DeviceCompanionSensor(SensorEntity):
         total_accessory_recovery = 0.0
         accessory_historical_daily = 0.0
         total_saved_value = 0.0
+        allocated_repairs = set()
 
         for source in safe_record_list(options.get(CONF_ACCESSORIES_LIST)):
             item = deepcopy(source)
@@ -579,6 +547,14 @@ class DeviceCompanionSensor(SensorEntity):
                 else 0.0
             )
             item_net = item_price + item_interest + item_early_fee - item_recovery
+            maintenance = {}
+            if repairs:
+                maintenance["warranty"] = warranty_state(item, today)
+                identifier = item.get("id")
+                if isinstance(identifier, str) and identifier and identifier not in allocated_repairs:
+                    allocated_repairs.add(identifier)
+                    maintenance.update(repairs.target_totals(identifier))
+                    item_net += maintenance["repair_cost"]
 
             if kind == KIND_SERVICE:
                 total_saved_value += item_price
@@ -624,11 +600,28 @@ class DeviceCompanionSensor(SensorEntity):
                     "early_payoff": item_early,
                     "installment_interest": item_interest,
                     "net_investment": round(item_net, 2),
+                    **maintenance,
                 }
             )
 
+        # Removing an accessory removes its price, not money already spent on repairs.
+        if repairs:
+            removed = options.get(REMOVED)
+            for key, cost in repairs.costs.items():
+                if not key or key in allocated_repairs:
+                    continue
+                former = removed.get(key) if isinstance(removed, dict) else None
+                if not isinstance(former, dict):
+                    repairs.invalid = True
+                    continue
+                closed = safe_date(former.get("closed_on"), today)
+                acquired = safe_date(former.get("purchase_date"), closed)
+                total_accessory_net += float(cost)
+                accessory_historical_daily += float(cost) / max(1, (closed - acquired).days)
+
         gross_investment = (
             main_cash_cost
+            + main_repairs
             + interest
             + early_fee
             + total_accessory_net
@@ -664,7 +657,7 @@ class DeviceCompanionSensor(SensorEntity):
                 1,
                 safe_int(
                     options.get(CONF_SERVICE_PERIOD_MONTHS),
-                    SUB_PERIOD_MONTHS.get(options.get(CONF_SUB_PERIOD), 1),
+                    renewal_months,
                 ),
             )
             plan_monthly_price = max(
@@ -710,13 +703,7 @@ class DeviceCompanionSensor(SensorEntity):
                 charge_start = safe_date(charge.get("period_start"))
                 charge_end = safe_date(charge.get("period_end"))
                 charge_cost = adjusted_bill_cost(charge, "cost")
-                if charge_start is None or charge_end is None:
-                    continue
-                if charge_end < charge_start:
-                    _LOGGER.warning(
-                        "Ignoring service charge with reversed period on %s",
-                        self._entry.entry_id,
-                    )
+                if charge_start is None or charge_end is None or charge_end < charge_start:
                     continue
                 if charge_start <= today <= charge_end:
                     current_month_extra_cost += charge_cost
@@ -798,7 +785,7 @@ class DeviceCompanionSensor(SensorEntity):
             "main_net_investment": round(net_main_investment, 2),
             "renewal_price": round(
                 plan_monthly_price
-                * SUB_PERIOD_MONTHS.get(options.get(CONF_SUB_PERIOD), 1)
+                * renewal_months
                 if kind == KIND_SERVICE and plan_monthly_price > 0
                 else current_period_cost if kind == KIND_SERVICE else base_purchase,
                 2,
@@ -819,7 +806,7 @@ class DeviceCompanionSensor(SensorEntity):
             "renewal_period_start": str(options.get("service_period_start", purchase_date)) if kind == KIND_SERVICE else "",
             "current_period_end": str(active_period_end) if kind == KIND_SERVICE and active_period_end else "",
             "expiry_reminders": bool(options.get("expiry_reminders", False)),
-            "renewal_months": SUB_PERIOD_MONTHS.get(options.get(CONF_SUB_PERIOD), 1),
+            "renewal_months": renewal_months,
             "payment_coverage_end": (
                 str(payment_coverage_end) if payment_coverage_end else ""
             ),
@@ -855,10 +842,20 @@ class DeviceCompanionSensor(SensorEntity):
         }
 
         badges: list[dict[str, str]] = []
-        if kind == KIND_SERVICE and service_percent is not None and service_percent < 20:
-            badges.append(
-                {"icon": "mdi:clock-alert", "label": "即将到期", "color": "#E53935"}
-            )
+        if kind == KIND_SERVICE:
+            # A date without a time is valid through its last local calendar day.
+            phase = status
+            if status == STATUS_ACTIVE:
+                if expiration_date is None:
+                    phase = "permanent" if options.get(CONF_EXPIRATION_DATE) == "永久" else "no_expiry"
+                elif service_remain_days == 0:
+                    phase = "due_today"
+                elif service_remain_days <= 7:
+                    phase = "expiring"
+            attrs["service_phase"] = phase
+            if phase in ("expiring", "due_today"):
+                label = "今日到期" if phase == "due_today" else "即将到期"
+                badges.append({"icon": "mdi:clock-alert", "label": label, "color": "#E53935"})
         if kind == KIND_SERVICE and payment_coverage_status == "mismatch":
             badges.append(
                 {
@@ -919,6 +916,10 @@ class DeviceCompanionSensor(SensorEntity):
         badges.append(
             {"icon": "mdi:calendar-heart", "label": companion_label, "color": "#C4A484"}
         )
+        if repairs:
+            attrs["warranty"] = warranty_state(options, today)
+            attrs["main_repair_cost"] = main_repairs
+            attrs.update(repairs.attributes())
         attrs["badges"] = badges
         return actual_days, attrs
 
@@ -929,6 +930,26 @@ class DeviceCompanionSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return self._compute()[1]
+
+
+class _SummaryHistorySensor(DeviceCompanionSensor):
+    """Keep live bills intact and let HA omit only bill lists from history."""
+
+    # HA combines these per class. Entry changes already reload the platform,
+    # so a payment crossing the limit switches policy without changing identity.
+    _unrecorded_attributes = frozenset(_BILL_COUNTS)
+
+    def __init__(self, entry: ConfigEntry, mode: str) -> None:
+        super().__init__(entry)
+        self._history_mode = mode
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs = super().extra_state_attributes
+        attrs["service_history_mode"] = self._history_mode
+        for key, count_key in _BILL_COUNTS.items():
+            attrs[count_key] = len(attrs[key])
+        return attrs
 
 
 class ConsumableSensor(SensorEntity):
@@ -951,7 +972,7 @@ class ConsumableSensor(SensorEntity):
         return DeviceInfo(identifiers={(DOMAIN, self._entry.entry_id)})
 
     async def async_added_to_hass(self) -> None:
-        linked = self._item.get(CONF_LINKED_ENTITY)
+        linked = linked_source(self._item)
         if linked:
             self.async_on_remove(
                 async_track_state_change_event(
@@ -1014,12 +1035,17 @@ class AccessorySensor(SensorEntity):
         self.async_on_remove(
             async_track_time_change(
                 self.hass,
-                lambda now: self.async_write_ha_state(),
+                self._async_midnight_update,
                 hour=0,
                 minute=0,
                 second=15,
             )
         )
+
+    @callback
+    def _async_midnight_update(self, now: datetime) -> None:
+        """Keep state writes on HA's event loop, not the executor thread."""
+        self.async_write_ha_state()
 
     @property
     def native_value(self) -> int:
@@ -1052,7 +1078,13 @@ class AccessorySensor(SensorEntity):
         status = _effective_status(
             stored_status, infer_kind(dict(self._entry.data)), expiration, today
         )
+        maintenance = {}
+        key = self._item.get("id")
+        if infer_kind(dict(self._entry.data)) == KIND_ASSET and isinstance(key, str) and key:
+            maintenance = RepairLedger(self._entry.options).target_totals(key)
+            maintenance["warranty"] = warranty_state(self._item, today)
         return {
+            **maintenance,
             "status": status,
             "stored_status": stored_status,
             "status_label": status_label(status),
@@ -1060,6 +1092,7 @@ class AccessorySensor(SensorEntity):
             "expiration_date": str(expiration) if expiration else "",
             "net_investment": round(
                 safe_float(self._item.get("price"))
+                + maintenance.get("repair_cost", 0.0)
                 + safe_float(self._item.get(CONF_INSTALLMENT_INTEREST))
                 + safe_float(self._item.get(CONF_EARLY_PAYOFF_FEE))
                 - (

@@ -1,5 +1,5 @@
 /** HomeAsset Companion: independent glance card, with the original detail card. */
-import "./device-companion-card.js";
+import "./device-companion-card.js?v=1.5.1b16";
 import { dcImageThumbnail, dcImageEditorSection } from "./device-companion-images.js";
 
 const dcCompactEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -20,20 +20,30 @@ function dcCompactView(state, config = {}) {
   const days = unavailable ? null : dcCompactNumber(state.state);
   const left = unavailable ? null : dcCompactNumber(attrs.service_remain_days);
   const stopped = attrs.is_terminal === true || ["archived","sold","scrapped","lost","gifted","canceled","expired"].includes(attrs.status);
-  const records = (value) => Array.isArray(value) ? value.filter((item) => item && typeof item === "object" && !Array.isArray(item)) : [];
+  const records = (value) => Array.isArray(value) ? value.filter((item) => item && typeof item === "object" && !Array.isArray(item) && item.show_on_card !== false) : [];
   const consumables = records(attrs.consumables_list);
   const accessories = records(attrs.accessories_list);
-  const due = consumables.filter((item) => item.replacement_due === true || (dcCompactNumber(item.percent) !== null && Number(item.percent) <= 10));
+  const due = consumables.filter(item => {
+    if (item.tracking_available === false) return false;
+    if (item.low_reminder) return ["low","empty"].includes(item.low_reminder.status);
+    return item.replacement_due === true || (dcCompactNumber(item.percent) !== null && Number(item.percent) <= 10);
+  });
+  const waiting = consumables.filter(item => item.low_reminder?.status === "waiting");
   const unavailableConsumables = consumables.filter((item) => item.tracking_available === false);
   let first = {label: "陪伴时长", value: days === null ? "—" : `${Math.max(0, days)} 天`};
-  let second = {label: "历史日均", value: unavailable ? "—" : dcCompactMoney(attrs.historical_daily_cost ?? attrs.daily_cost)};
+  let second = {label: "历史日均", value: unavailable ? "—" : dcCompactMoney("historical_daily_cost" in attrs ? attrs.historical_daily_cost : attrs.daily_cost)};
   let note = [accessories.length ? `${accessories.length} 项${kind === "service" ? "权益" : "配件"}` : "", consumables.length ? `${consumables.length} 项耗材` : ""].filter(Boolean).join(" · ") || "查看完整详情";
   let warning = false;
   if (kind === "service") {
-    first = {label: "剩余有效期", value: stopped ? (attrs.status_label || "已停止") : left === null ? (attrs.expiration_date ? "待核对" : "未设到期日") : `${Math.max(0, left)} 天`};
-    second = {label: "本期合计", value: unavailable ? "—" : dcCompactMoney(attrs.current_period_total_cost ?? attrs.current_period_cost)};
-    note = attrs.expiration_date ? `到期 ${attrs.expiration_date}` : "到期日未设置";
-    warning = !stopped && left !== null && left <= 7;
+    const dueToday = attrs.service_phase === "due_today" || (!attrs.service_phase && left === 0 && !!attrs.expiration_date);
+    let validity = left === null ? (attrs.expiration_date ? "待核对" : "未设到期日") : `${Math.max(0, left)} 天`;
+    if (stopped) validity = attrs.status_label || "已停止";
+    else if (attrs.expiration_date === "永久" || attrs.service_phase === "permanent") validity = "永久有效";
+    else if (dueToday) validity = "今日到期";
+    first = {label: "剩余有效期", value: validity};
+    second = {label: "本期合计", value: unavailable ? "—" : dcCompactMoney("current_period_total_cost" in attrs ? attrs.current_period_total_cost : attrs.current_period_cost)};
+    note = validity === "永久有效" ? "未设到期限制" : attrs.expiration_date ? `到期 ${attrs.expiration_date}` : "到期日未设置";
+    warning = !stopped && (attrs.service_phase ? ["expiring","due_today"].includes(attrs.service_phase) : left !== null && left <= 7);
   } else if (kind === "event") {
     first.label = "已走过";
     second = {label: "纪念日期", value: attrs.purchase_date || "—"};
@@ -42,8 +52,19 @@ function dcCompactView(state, config = {}) {
     first.label = "相伴时长";
     second = {label: "净投入", value: unavailable ? "—" : dcCompactMoney(attrs.net_investment)};
   }
-  if (due.length && !stopped) { note = `${due.length} 项耗材待更换`; warning = true; }
-  else if (unavailableConsumables.length && !stopped) { note = `${unavailableConsumables.length} 项耗材实体不可用`; warning = true; }
+  if (!stopped && attrs.status !== "idle") {
+    const lines = [];
+    if (due.length) lines.push(`${due.length} 项耗材待更换`);
+    if (unavailableConsumables.length) {
+      lines.push(unavailableConsumables.some(item => item.low_reminder)
+        ? `${unavailableConsumables.length} 项耗材暂无读数` : `${unavailableConsumables.length} 项耗材实体不可用`);
+    }
+    if (waiting.length) lines.push(`${waiting.length} 项已换新待同步`);
+    if (lines.length) {
+      note = lines.join(" · ");
+      warning = Boolean(due.length || unavailableConsumables.length);
+    }
+  }
   if (unavailable) {
     first.value = second.value = "—";
     note = valid ? "实体暂不可用，详情中可查看已有记录" : config.entity ? "未找到陪伴主传感器，请检查配置" : "请选择陪伴主传感器";
@@ -52,7 +73,7 @@ function dcCompactView(state, config = {}) {
   const name = config.name || attrs.friendly_name || "HomeAsset Companion";
   return {valid, unavailable, kind, name, first, second, note, warning,
     status: unavailable ? "不可用" : attrs.status_label || (stopped ? "已停止" : kind === "service" ? "服务中" : "正常"),
-    theme: themes[attrs.category] || "#C4A484",
+    theme: Object.hasOwn(themes,attrs.category) ? themes[attrs.category] : "#C4A484",
     image: dcImageThumbnail(dcCompactImage(config.image || attrs.entity_picture)),
     icon: dcCompactIcon(config.icon, icons[kind] || icons.asset)};
 }
@@ -82,10 +103,11 @@ class DeviceCompanionDetailDialog extends HTMLElement {
     this._dialog.addEventListener("close", () => this._finishClose());
   }
 
-  show(owner, card, name) {
+  show(owner, card, name, returnFocus) {
+    this.returnFocus = returnFocus;
     this.owner = owner;
     this.card = card;
-    this.shadowRoot.getElementById("heading").textContent = name;
+    this.setTitle(name);
     this.shadowRoot.getElementById("body").replaceChildren(card);
     this.shadowRoot.getElementById("message").textContent = "";
     this.syncTheme(owner);
@@ -97,6 +119,11 @@ class DeviceCompanionDetailDialog extends HTMLElement {
     }
     dcCompactModalLocks.add(this);
     this.shadowRoot.querySelector("button").focus();
+  }
+
+  setTitle(name) {
+    const heading = this.shadowRoot.getElementById("heading");
+    if (heading.textContent !== name) heading.textContent = name;
   }
 
   syncTheme(owner) {
@@ -130,7 +157,7 @@ class DeviceCompanionDetailDialog extends HTMLElement {
       dcCompactScrollRestore = [];
     }
     this.remove();
-    if (owner?.isConnected) owner.shadowRoot?.querySelector("button")?.focus({preventScroll:true});
+    if (owner?.isConnected) (this.returnFocus?.() || owner.shadowRoot?.querySelector("button"))?.focus({preventScroll:true});
   }
 }
 
@@ -158,25 +185,31 @@ class DeviceCompanionCompactCard extends HTMLElement {
     if (!this.shadowRoot) {
       this.attachShadow({mode:"open"});
       this.shadowRoot.innerHTML = `<style>
-        :host { display:block; container-type:inline-size; --dc-small-theme:#C4A484; color:var(--primary-text-color,#4A4A4A); font-family:var(--ha-font-family,'Helvetica Neue',Arial,sans-serif); }
-        ha-card { display:block; height:100%; overflow:hidden; border:0; border-radius:20px; background:var(--card-background-color,#FCFBF9); box-shadow:5px 6px 18px rgba(0,0,0,.06),-4px -4px 14px rgba(255,255,255,.15); }
+        :host { display:block; min-width:0; container-type:inline-size; --dc-small-theme:#C4A484; color:var(--primary-text-color,#4A4A4A); font-family:var(--ha-font-family,'Helvetica Neue',Arial,sans-serif); }
+        ha-card { display:block; height:100%; box-sizing:border-box; overflow:hidden; border:1px solid rgba(128,128,128,.14); border-radius:20px; background:var(--card-background-color,#FCFBF9); box-shadow:0 3px 12px rgba(0,0,0,.06); }
         button { box-sizing:border-box; display:flex; flex-direction:column; gap:14px; width:100%; min-height:146px; height:100%; padding:16px; border:0; border-radius:inherit; background:none; color:inherit; font:inherit; text-align:start; cursor:pointer; }
         button:focus-visible { outline:2px solid var(--dc-small-theme); outline-offset:-3px; }
         button:disabled { cursor:default; } button:hover:not(:disabled) { background:rgba(128,128,128,.035); }
         .head { display:flex; align-items:center; gap:10px; width:100%; min-width:0; }
-        .icon { flex:0 0 38px; width:38px; height:38px; border-radius:12px; background:var(--secondary-background-color,#EAE6DF); color:var(--dc-small-theme); display:grid; place-items:center; overflow:hidden; }
+        .icon { flex:0 0 38px; width:38px; height:38px; border-radius:12px; background:var(--secondary-background-color,#EAE6DF); background:color-mix(in srgb,var(--dc-small-theme) 10%,var(--card-background-color,#FCFBF9)); color:var(--dc-small-theme); color:color-mix(in srgb,var(--dc-small-theme) 60%,var(--primary-text-color,#333)); display:grid; place-items:center; overflow:hidden; }
         .icon img { width:100%; height:100%; object-fit:cover; } .icon ha-icon { --mdc-icon-size:22px; }
         .name { flex:1; min-width:0; margin:0; font-size:15px; line-height:1.4; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .status { flex-shrink:0; font-size:12px; line-height:1.4; color:var(--secondary-text-color,#737373); }
+        .status { flex-shrink:0; max-width:42%; overflow-wrap:anywhere; font-size:12px; line-height:1.4; color:var(--secondary-text-color,#737373); }
         .metrics { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; width:100%; }
         .metric { min-width:0; display:flex; flex-direction:column; gap:4px; }
         .metric small { color:var(--secondary-text-color,#737373); font-size:12px; line-height:1.4; }
         .metric strong { font-size:17px; font-weight:750; line-height:1.3; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-        .foot { display:flex; gap:8px; width:100%; align-items:center; color:var(--secondary-text-color,#737373); font-size:12px; line-height:1.5; }
+        .foot { display:flex; gap:8px; width:100%; margin-top:auto; align-items:center; color:var(--secondary-text-color,#737373); font-size:12px; line-height:1.5; }
         .note { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .foot.warning .note { white-space:normal; overflow-wrap:anywhere; }
         .foot ha-icon { --mdc-icon-size:16px; color:var(--dc-small-theme); }
-        .warning { color:var(--error-color,#b3261e); } .warning ha-icon { color:inherit; }
-        @container(max-width:220px) { button { padding:12px; gap:12px; } .head { display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 8px; min-height:38px; } .icon { grid-row:1 / span 2; width:30px; height:30px; } .name { align-self:end; } .status { grid-column:2; align-self:start; } .metrics { grid-template-columns:1fr; gap:6px; } .metric { flex-direction:row; align-items:baseline; justify-content:space-between; gap:4px; } .metric strong { font-size:16px; } }
+        .warning { color:var(--error-color,#b3261e); color:color-mix(in srgb,var(--error-color,#b3261e) 54%,var(--primary-text-color,#383b40)); font-weight:600; } .warning ha-icon { color:inherit; }
+        @container(max-width:270px) {
+          .metrics { grid-template-columns:minmax(0,1fr); gap:6px; }
+          .metric { flex-direction:row; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:2px 4px; }
+          .metric strong { font-size:16px; text-align:end; margin-inline-start:auto; max-width:100%; }
+        }
+        @container(max-width:220px) { button { padding:12px; gap:12px; } .head { display:grid; grid-template-columns:30px minmax(0,1fr); gap:0 8px; min-height:38px; } .icon { grid-row:1 / span 2; width:30px; height:30px; } .name { align-self:end; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; } .status { grid-column:2; align-self:start; max-width:100%; } }
         @media(prefers-reduced-motion:no-preference) { button { transition:background-color .15s ease; } }
       </style><ha-card><button type="button" aria-haspopup="dialog"><span class="head"><span class="icon"></span><span class="name"></span><span class="status"></span></span><span class="metrics"></span><span class="foot"><span class="note"></span><ha-icon icon="mdi:chevron-right"></ha-icon></span></button></ha-card>`;
       this.shadowRoot.querySelector("button").addEventListener("click", () => this._openDetails());
@@ -189,7 +222,7 @@ class DeviceCompanionCompactCard extends HTMLElement {
     const root = this.shadowRoot;
     const button = root.querySelector("button");
     button.disabled = !view.valid;
-    button.setAttribute("aria-label", `${view.name}，${view.status}，查看完整详情`);
+    button.setAttribute("aria-label", `${view.name}，${view.status}，${view.first.label} ${view.first.value}，${view.second.label} ${view.second.value}，${view.note}${view.valid ? "，查看完整详情" : ""}`);
     root.querySelector(".name").textContent = view.name;
     root.querySelector(".name").title = view.name;
     root.querySelector(".status").textContent = view.status;

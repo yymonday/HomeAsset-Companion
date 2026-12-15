@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>家庭资产与陪伴 · HomeAsset Companion b16</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:light;--page:#f2f5f9;--primary-text-color:#192637;--secondary-text-color:#586879;--card-background-color:#fff;--secondary-background-color:#ebeff4;--primary-color:#2667ae;--error-color:#b53f2d;--divider-color:#8795a333;--ha-font-family:system-ui,"PingFang SC",sans-serif}
+:root.dark {color-scheme:dark;--page:#10151c;--primary-text-color:#ecf1f7;--secondary-text-color:#adbbcc;--card-background-color:#1c2430;--secondary-background-color:#2a3543;--primary-color:#669fe5;--text-primary-color:#0b1828;--error-color:#ff9d8d}
+body {margin:0;background:var(--page);font:15px/1.5 var(--ha-font-family);color:var(--primary-text-color)}
+header,main {max-width:1136px;margin:auto;padding:0 24px}
+header {display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding-block:28px 20px}
+.brand {display:flex;align-items:center;gap:12px;margin-right:auto}
+.logo {width:42px;height:42px;background:var(--primary-color);color:var(--text-primary-color,white);border-radius:14px;display:grid;place-items:center}
+h1 {font-size:21px;font-weight:730;letter-spacing:-.6px;line-height:1.22;margin:0}
+small,.sub {font-size:13px;color:var(--secondary-text-color)}
+.tools,nav,.options {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+button,select {color:inherit;border-radius:10px;background:var(--card-background-color);border:1px solid var(--divider-color);font:inherit;font-size:14px;padding:9px 13px;cursor:pointer;max-width:100%;min-height:42px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
+nav {border-block:1px solid var(--divider-color);gap:0 24px;flex-wrap:wrap}
+nav button {background:none;flex-shrink:0;padding-inline:0;border:0;min-height:50px;font-weight:600;border-radius:0;color:var(--secondary-text-color);border-bottom:3px solid transparent}
+nav button[aria-pressed=true] {border-color:var(--primary-color);color:var(--primary-color)}
+.options {margin:16px 0;justify-content:space-between;gap:12px}
+.options label {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+[hidden]{display:none!important}
+#canvas {display:grid;grid-template-columns:minmax(0,1fr) 322px;gap:22px;align-items:start}
+#canvas.single {grid-template-columns:minmax(0,1fr);margin-inline:auto}
+#canvas.detail {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+#canvas.detail.single {grid-template-columns:1fr}
+#cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#canvas.single #cards {grid-template-columns:repeat(auto-fit,minmax(min(100%,178px),1fr))}
+#canvas > * {min-width:0}
+footer {border-top:1px solid var(--divider-color);margin-top:26px;padding:14px 0 32px;color:var(--secondary-text-color);font-size:13px}
+@media(max-width:860px){#canvas,#canvas.detail {grid-template-columns:minmax(0,1fr)} #cards{order:-1}}
+@media(max-width:540px){header,main{padding-inline:12px}header{padding-block:18px 12px;gap:12px}nav{gap:0;justify-content:space-between}nav button{font-size:13px}.tools{width:100%}#cards{gap:8px}#canvas{gap:16px}h1{font-size:19px}}
+@media(max-width:440px){nav{justify-content:flex-start;gap:0 14px}nav button{font-size:13px;min-height:44px}}
+@media(max-width:349px){#cards{grid-template-columns:1fr}nav{flex-wrap:wrap;gap:4px}}
+</style>
+<header>
+  <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 10 12 3l9 7v10H3Z"/><path d="m7 14 3 3 6-6"/></svg></div>
+  <div><h1>HomeAsset Companion</h1><small>家庭资产与陪伴 · 1.5.1b16</small></div></div>
+  <div class="tools">
+    <select id="width" aria-label="卡片宽度"><option value="">自动宽度</option><option>280 px</option><option>320 px</option><option>390 px</option><option>480 px</option><option>780 px</option><option>960 px</option></select>
+    <button id="theme">深色模式</button>
+  </div>
+</header>
+<main>
+  <nav aria-label="选择预览内容">
+    <button data-view="assets">查找资产</button><button data-view="todo">资产待办</button><button data-view="summary">资产汇总</button><button data-view="detail">详情与小卡</button>
+    <button data-view="tasks">恢复任务</button><button data-view="narrow">窄版汇总</button>
+  </nav>
+  <div class="options">
+    <span class="sub" id="note"></span>
+    <label id="scope-label">模拟范围<select id="scope">
+      <option value="full">全部 11 项</option><option value="only">只看数码产品</option>
+      <option value="exclude">排除数码产品</option><option value="zero">仅零元和纪念事件</option>
+    </select></label>
+    <label id="todo-label" hidden>模拟状态<select id="todo-scenario">
+      <option value="mixed">待办 7 项</option><option value="online">读数已恢复</option>
+      <option value="waiting">换新后等待复位</option><option value="done">全部处理完</option>
+    </select></label>
+    <label id="task-width" hidden>布局<select id="layout"><option value="original">原版</option><option value="narrow">窄版</option></select></label>
+    <label id="scenario-label" hidden>演练场景<select id="scenario"></select></label>
+  </div>
+  <section id="canvas"><div id="main"></div><div id="side"></div><div id="cards" hidden></div></section>
+  <footer>离线预览 · 仅用合成记录，未连接家庭 HA。恢复进度来自隔离测试。图标为示意，写入和文件操作已停用。</footer>
+</main>
+<script>
+(() => {
+// A small local stand-in for HA's icon component, without a network or font dependency.
+const icons = {
+ magnify:"M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+ "clipboard-check-outline":"M8 5H5v16h14V5h-3M9 3h6v4H9ZM8 13l3 3 5-6",
+ "calendar-clock-outline":"M10 20H3V5h17v5M7 3v4m9-4v4M3 10h10m4 2a5 5 0 1 1-.01 0M17 14v3l2 1",
+ "shield-check-outline":"M12 3l8 3v6c0 4-4 8-8 10-4-2-8-6-8-10V6ZM8 12l3 3 5-6",
+ pulse:"M2 12h5l3-8 4 16 3-8h5",
+ finance:"M4 4v16h16M7 14l4-4 3 2 5-6",
+ "chart-timeline-variant":"M3 18L9 10l4 3 8-9M3 21h18",
+ "chart-donut":"M10 3a9 9 0 1 0 11 11h-6a3 3 0 1 1-5-5ZM14 3v7h7a9 9 0 0 0-7-7",
+ "cash-multiple":"M3 5h18v12H3ZM5 20h14M12 8a3 3 0 1 1-0.01 6a3 3 0 0 1 0-6",
+ "archive-outline":"M3 4h18v4H3ZM5 8v12h14V8M10 12h4",
+ "gift-open-outline":"M3 9h18v4H3ZM5 13v8h14v-8M12 9v12M12 9C1-1 19-1 12 9M12 9Q23-3 19 9",
+ "close":"M6 6l12 12M6 18 18 6","chevron-right":"M9 5l7 7-7 7",
+ devices:"M2 5h14v11H2ZM5 20h8M17 9h5v12h-5Z",
+ "filter-outline":"M3 4h18l-7 9v6l-4 2v-8Z",
+ "alert-circle-outline":"M12 8v5m0 3v.2M12 3a9 9 0 1 1-.01 0",
+};
+customElements.define("ha-icon",class extends HTMLElement{
+ static get observedAttributes(){return ["icon"]}
+ constructor(){super();this.attachShadow({mode:"open"})}
+ connectedCallback(){this.paint()}
+ attributeChangedCallback(){this.paint()}
+ paint(){const k=(this.getAttribute("icon")||"").slice(4);
+ const d=Object.hasOwn(icons,k)?icons[k]:"M4 6h16v15H4ZM4 10h16M8 3v5m8-5v5m-7 7 2 2 4-4";
+ this.shadowRoot.innerHTML='<style>:host{display:inline-flex;flex:none;width:var(--mdc-icon-size,22px);height:var(--mdc-icon-size,22px)}</style><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>'}
+});
+/* BUNDLED_CARDS */
+})();
+</script>
+<script>
+const reports=/* TASK_REPORTS */;
+const $=id=>document.getElementById(id);
+const titles={review:"并发编辑 · 保留待查",applying:"补回进行中",applied:"补回已核对",interrupted:"补回中断",unconfirmed:"未取得回执",reverting:"撤回进行中",rollback_interrupted:"撤回中断",reverted:"撤回已完成",absent:"未找到与已撤回",shared:"停用记录共用图片",second:"第二批复用图片",reappeared:"同一编号再次出现"};
+for(const [id,label] of Object.entries(titles)) $("scenario").append(new Option(label,id));
+const state=(name,cat,kind,days,net,hist,current,more={})=>({state:String(days),attributes:{
+ integration_domain:"device_companion",friendly_name:name,kind,category:cat,status:"active",stored_status:"active",
+ purchase_date:"2025-12-14",today:"2026-12-14",net_investment:net,main_net_investment:net,total_price:net,
+ historical_daily_cost:hist,historical_monthly_cost:Math.round(hist*3043.75)/100,current_monthly_cost:current,
+ total_recovery:0,total_consumable_cost:0,total_saved_value:0,accessories_list:[],consumables_list:[],badges:[],...more}});
+const states={
+ "sensor.filter":state("厨房净水器","生活家电","asset",365,2799,7.67,28.6,{main_net_investment:2499,total_consumable_cost:300,
+  consumables_list:[{id:"one",name:"前置滤芯",is_smart:false,percent:16,remain:"29 天",replacement_due:true,current_daily_cost:.38,low_reminder:{enabled:true,status:"low",threshold:20}},
+  {id:"two",name:"反渗透滤芯",percent:72,remain:"263 天",current_daily_cost:.56,low_reminder:{enabled:true,status:"normal",threshold:10}}]}),
+ "sensor.cloud":state("家庭云盘","虚拟服务","service",365,288,.79,24,{expiration_date:"2026-12-20",service_remain_days:6,
+  service_percent:20,service_period_months:1,current_period_cost:24,current_period_extra_cost:0,current_period_total_cost:24,
+  plan_monthly_price:24,payment_coverage_end:"2026-12-20",service_phase:"expiring",total_saved_value:89,
+  service_payments:[{id:"a",payment_type:"renewal",paid_at:"2026-11-20",amount:24,period_start:"2026-11-20",period_end:"2026-12-20",months_covered:1}]}),
+ "sensor.laptop":state("书房笔记本电脑","数码产品","asset",526,7699,14.64,0,{purchase_date:"2025-07-06"}),
+ "sensor.camera":state("第一台胶片相机","纪念珍藏","memorial",1200,1860,1.55,0,{purchase_date:"2023-09-01",story:"第一次带着它去旅行，拍下了清晨的山谷。"}),
+ "sensor.home":state("搬家纪念日","纪念事件","event",730,0,0,0,{purchase_date:"2024-12-14"}),
+ "sensor.tablet":state("客厅平板 · 暂时离线","数码产品","asset","unavailable",1650,4.52,0),
+};
+const sample={user:{id:"local",is_admin:true},states,config:{time_zone:"Asia/Shanghai"},
+ async fetchWithAuth(url,options){
+  if(options.method!=="GET" || !url.startsWith("/api/device_companion/restore_tasks")) throw Error("仅支持读取演练任务");
+  const n=new URL(url,"https://preview.invalid").searchParams.get("number");
+  const key=$("scenario").value;
+  const report=n==="1"&&key==="second"?reports.shared:n==="2"?reports.second:reports[key];
+  return {ok:true,status:200,json:async()=>report};
+ }};
+let view="assets";
+const assetStates={
+ ...states,
+ "sensor.mac_1":state("书房 Mac mini","数码产品","asset",365,3299,9.04,0),
+ "sensor.mac_2":state("书房 Mac mini","数码产品","asset",365,0,0,0,{status:"idle",stored_status:"idle",status_label:"闲置持有"}),
+ "sensor.phone":state("旧手机","数码产品","asset",240,-200,-.83,0,
+   {status:"sold",stored_status:"sold",status_label:"二手售出",is_terminal:true,total_price:1099,total_recovery:1299,recovery_amount:1299}),
+ "sensor.reader":state("电子书阅读器","数码产品","asset",365,null,0,0),
+ "sensor.bike":state("城市自行车","交通出行","asset",365,0,0,0),
+};
+function assetConfig(){
+ const digital=Object.keys(assetStates).filter(id=>assetStates[id].attributes.category==="数码产品");
+ switch($("scope").value){
+  case "only": return {include_entities:digital};
+  case "exclude": return {exclude_entities:digital};
+  case "zero": return {include_entities:["sensor.bike","sensor.home","sensor.mac_2"]};
+  default: return {};
+ }
+}
+function todoStates(scenario){
+ const records=JSON.parse(JSON.stringify(states));
+ const mixed=scenario==="mixed", pending=scenario==="waiting", done=scenario==="done";
+ const resolved=pending||done;
+ const filter=records["sensor.filter"].attributes;
+ const laptop=records["sensor.laptop"].attributes;
+ Object.assign(laptop,{repair_cost:0,repair_count:0,repair_history:[],
+   warranty:resolved?{status:"covered",days_left:365,expires_on:"2027-12-14"}:
+      {status:"expiring",days_left:21,expires_on:"2027-01-04"},
+   accessories_list:[{id:"hub",name:"雷电扩展坞",price:0,purchase_date:"2025-12-14",
+     warranty:resolved?{status:"covered",days_left:365,expires_on:"2027-12-14"}:
+       {status:"due_today",days_left:0,expires_on:"2026-12-14"}}]});
+ Object.assign(filter.consumables_list[1],{is_smart:true,tracking_available:!mixed,percent:mixed?null:72,
+    low_reminder:{enabled:true,status:mixed?"unavailable":"normal",threshold:10}});
+ const reset=mixed||pending;
+ filter.consumables_list.push({id:"three",name:"后置活性炭",percent:reset?0:100,tracking_available:true,
+   is_smart:true,replacement_due:false,low_reminder:{enabled:true,status:reset?"waiting":"normal",threshold:10}});
+ if(!mixed){
+   records["sensor.tablet"].state="210";
+   records["sensor.tablet"].attributes.friendly_name="客厅平板";
+ }
+ if(resolved){
+   Object.assign(filter.consumables_list[0],{percent:100,remain:"180 天",replacement_due:false,
+     low_reminder:{enabled:true,status:"normal",threshold:20}});
+   Object.assign(records["sensor.cloud"].attributes,{expiration_date:"2027-01-20",service_remain_days:37,
+     service_phase:"active",payment_coverage_end:"2027-01-20"});
+ }
+ return records;
+}
+function refreshTodos(){
+ const current={...sample,states:todoStates($("todo-scenario").value)};
+ for (const box of [$("main"),$("side")]){
+   if(!box.firstElementChild)continue;
+   const card=box.firstElementChild;
+   card.hass=current;
+   const panel=card.shadowRoot.getElementById("todo-panel");
+   panel.open=!panel.hidden;
+ }
+ $("note").textContent=$("todo-scenario").value==="done"?"待办已清空，面板自动隐藏":"点待办查看对应详情，切换模拟状态可观察列表更新";
+}
+function make(type,config={}){
+ const card=document.createElement("device-companion-"+type+"card");
+ card.setConfig(config);card.hass=view==="assets"?{...sample,states:assetStates}:sample;
+ const root=card.shadowRoot;
+ for(const control of root.querySelectorAll("#icon-box, #backup-download, #backup-file, #data-check button, [data-low-reminder], [data-replace], #btn-renew-service, #btn-record-service-charge")) control.disabled=true;
+ return card;
+}
+function render(){
+ for(const btn of document.querySelectorAll("[data-view]")) btn.setAttribute("aria-pressed",String(btn.dataset.view===view));
+ const width=parseInt($("width").value,10);
+ const todo=view==="todo",tasks=view==="tasks",detail=view==="detail",narrow=view==="narrow" || (tasks && $("layout").value==="narrow");
+ const pair=!width && !tasks && !narrow;
+ $("canvas").className=(pair?"":"single ")+(detail?"detail":"");
+ $("canvas").style.maxWidth=width?width+"px":narrow?"360px":tasks?"620px":"";
+ $("main").replaceChildren();$("side").replaceChildren();$("cards").replaceChildren();
+ $("side").hidden=!pair||detail;$("cards").hidden=!detail;
+ $("scope-label").hidden=view!=="assets";
+ $("todo-label").hidden=!todo;
+ $("task-width").hidden=$("scenario-label").hidden=!tasks;
+ $("note").textContent=tasks?"汇总卡底部 · 备份与恢复预检":detail?"点击小卡查看完整详情":narrow?"四项指标逐行显示，可展开投入明细":pair?"原版汇总与窄版汇总 · 同一组数据":"原版汇总 · 随卡片宽度分栏";
+ if(detail) {
+  $("main").append(make("",{entity:"sensor.filter",icon:"mdi:filter-outline"}));
+  for(const id of Object.keys(states)) $("cards").append(make("compact-",{entity:id}));
+ } else {
+  const config={title:"我的家庭资产",...(view==="assets"?assetConfig():{})};
+  const card=make(narrow?"summary-narrow-":"summary-",config);
+  $("main").append(card);
+  if(pair) $("side").append(make("summary-narrow-",config));
+  if(view==="assets"){
+    const assets=card._assets;
+    assets.setExpanded(true);
+    assets.category=["only","full"].includes($("scope").value)?"数码产品":"";
+    assets.filter();
+    $("note").textContent=$("scope").value==="full"?"试搜「Mac」再选「闲置持有」，也可按净投入或陪伴天数排序":"只在所选范围内查找，切换分类可查看零元和纪念记录";
+  }
+  if(todo)refreshTodos();
+  if(tasks){
+    const panel=card.shadowRoot.getElementById("backup-panel");
+    for(const node of panel.parentElement.children) if(node!==panel) node.hidden=true;
+    const style=document.createElement("style");
+    style.textContent="ha-card > [hidden] { display:none!important } #backup-panel {border:0}";
+    card.shadowRoot.append(style);
+    panel.open=true;
+  }
+ }
+}
+for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>{view=b.dataset.view;render()};
+$("layout").onchange=$("scenario").onchange=render;
+$("width").onchange=$("scope").onchange=render;
+$("todo-scenario").onchange=refreshTodos;
+$("theme").onclick=()=>{$("theme").textContent=document.documentElement.classList.toggle("dark")?"浅色模式":"深色模式"};
+document.addEventListener("click",e=>{
+ const el=e.composedPath().find(n=>n.localName==="button" || n.id==="icon-box");
+ if(!el)return;
+ const parent=el.getRootNode().host?.localName;
+ if((parent==="device-companion-card" && !el.closest("#bill-pager")) || parent==="device-companion-maintenance") {
+   e.stopImmediatePropagation();e.preventDefault();
+ }
+},true);
+render();
+</script>
+</html>

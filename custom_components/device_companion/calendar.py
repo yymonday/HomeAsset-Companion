@@ -34,6 +34,7 @@ from .helpers import (
     safe_record_list,
     today_local,
 )
+from .maintenance import warranty_end, warranty_targets
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -160,6 +161,15 @@ class DeviceCompanionCalendar(CalendarEntity):
                         description="此附加权益或服务在今天到期。",
                     )
                 )
+
+        for _, name, record in warranty_targets(self._entry.data, self._entry.options):
+            end = warranty_end(record)
+            if end and self._in_window(end, view_start, view_end):
+                events.append(CalendarEvent(
+                    start=end, end=end + timedelta(days=1),
+                    summary=f"🛠 {name} 保修到期",
+                    description="保修截止日，当天仍在保修期内。",
+                ))
 
         return sorted(events, key=lambda event: (event.start, event.summary))
 

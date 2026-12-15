@@ -15,9 +15,9 @@ colors:
   card-surface: "var(--card-background-color, #FCFBF9)"
   detail-inner-surface: "var(--card-background-color, #ffffff)"
   summary-inner-surface: "var(--card-background-color,#fff)"
-  detail-text: "var(--primary-text-color, #4A4A4A)"
+  detail-text: "var(--primary-text-color,#383b40)"
   summary-text: "var(--primary-text-color, #333)"
-  detail-secondary: "var(--secondary-text-color, #8C8C8C)"
+  detail-secondary: "var(--secondary-text-color,#656668)"
   compact-secondary: "var(--secondary-text-color,#737373)"
   recessed-surface: "var(--secondary-background-color, #EAE6DF)"
   compact-warning: "var(--error-color,#b3261e)"
@@ -26,16 +26,16 @@ colors:
   quiet-action: "rgba(128,128,128,.05)"
 typography:
   detail-days:
-    fontFamily: "'Helvetica Neue', Arial, sans-serif"
+    fontFamily: "var(--ha-font-family,'Helvetica Neue',Arial,sans-serif)"
     fontSize: "3.8rem"
     fontWeight: 800
     lineHeight: 1
     letterSpacing: "-1px"
   detail-title:
-    fontFamily: "'Helvetica Neue', Arial, sans-serif"
+    fontFamily: "var(--ha-font-family,'Helvetica Neue',Arial,sans-serif)"
     fontSize: "1.3rem"
     fontWeight: 700
-    lineHeight: 1.2
+    lineHeight: 1.35
   detail-stat:
     fontSize: "1.15rem"
     fontWeight: 800
@@ -43,15 +43,15 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 500
   detail-tag:
-    fontSize: "0.7rem"
+    fontSize: "0.76rem"
     fontWeight: 600
   summary-title:
-    fontSize: "1.4rem"
-    fontWeight: 800
+    fontSize: "1.27rem"
+    fontWeight: 740
   summary-value:
-    fontSize: "1.45rem"
-    fontWeight: 900
-    letterSpacing: "-.5px"
+    fontSize: "clamp(1.17rem,3.6cqi,1.42rem)"
+    fontWeight: 780
+    letterSpacing: "-.35px"
   compact-title:
     fontFamily: "var(--ha-font-family,'Helvetica Neue',Arial,sans-serif)"
     fontSize: "15px"
@@ -82,7 +82,7 @@ spacing:
   gap-12: "12px"
   gap-14: "14px"
   inset-16: "16px"
-  summary-gap: "20px"
+  summary-gap: "18px"
   full-inset: "24px"
 components:
   detail-card:
@@ -94,7 +94,7 @@ components:
     backgroundColor: "{colors.card-surface}"
     textColor: "{colors.summary-text}"
     rounded: "{rounded.full-card}"
-    padding: "{spacing.full-inset}"
+    padding: "clamp(14px,4cqi,24px)"
   compact-card:
     backgroundColor: "{colors.card-surface}"
     textColor: "{colors.detail-text}"
@@ -126,7 +126,7 @@ components:
     textColor: "{colors.detail-text}"
     typography: "{typography.detail-tag}"
     rounded: "{rounded.control}"
-    padding: "4px 10px"
+    padding: "5px 10px"
 ---
 
 # Design System: HomeAsset Companion
@@ -153,7 +153,7 @@ components:
 
 ### Secondary
 
-汇总卡历史成本用 `summary-history`、当前运行用 `summary-current`、净投入沿用数码分类色；权益保留 `benefit-gold` 到 `benefit-orange` 的既有渐变。小卡异常使用 `compact-warning`，不替换分类色含义。
+汇总卡金额使用主题主文字色，顶部色条和图标标明分类。历史成本用 `summary-history`、当前运行用 `summary-current`、净投入沿用数码分类色；权益保留 `benefit-gold` 到 `benefit-orange` 的既有渐变。小卡异常使用 `compact-warning`，不替换分类色含义。
 
 ### Neutral
 
@@ -161,17 +161,29 @@ components:
 
 ## Typography
 
-详情卡沿用 `detail-days` 与 `detail-title` 中的原字体栈；统计值、标签分别沿用 `detail-stat`、`detail-label`、`detail-tag`。这些是既有卡片的兼容记录，不是要求新页面选用该字体。
+详情卡优先使用 HA 字体，未设置时沿用 `detail-days` 和 `detail-title` 的后备字体；统计值、标签分别沿用 `detail-stat`、`detail-label`、`detail-tag`。这些是既有卡片的兼容记录，不是要求新页面选用该字体。
 
 汇总卡继承所在 HA 环境的字体，标题与数值见 `summary-title`、`summary-value`。小卡字体使用 `compact-title` 的 HA 引用；指标沿用 `compact-value` 并启用等宽数字（`font-variant-numeric: tabular-nums`），标签使用 `compact-label`，底部摘要为同字号、行高（1.5）。弹窗标题独立使用 `dialog-title`。保留原 rem 与新局部 px 的实际差异，不合成统一比例字阶。
 
 ## Layout
 
-详情卡纵向排列，内距见 `full-inset`、主间隔见 `inset-16`；统计和配件区使用 `gap-14`。汇总卡外层间隔见 `summary-gap`，指标网格间隔见 `gap-12`，按既有组件媒体查询从四列变两列（视口 ≤900px），再变一列（≤500px）。详情配件两列仅在其既有媒体查询（≤380px）变一列。
+卡片按照所在 HA 栏目的可用宽度调整布局，预览和生产共用同一份 CSS。
 
-小卡是独立卡片，整面按钮内距见 `inset-16`、间隔见 `gap-14`，最小高度（146px），默认两列指标。**仅小卡容器宽度 ≤220px** 时，内距与间隔改用 `gap-12`，状态移到名称下方，指标改为逐行横排，指标字号（16px）。这是 `@container` 组件规则，不是屏幕断点。
+| 组件 | 宽度规则 |
+| --- | --- |
+| 原版汇总 | 400px 以下一列，400px 起两列，924px 起四列。投入明细独立成行，580px 起分两列 |
+| 窄版汇总 | 指标始终逐行排列。长金额可以单独占一行并靠右对齐。投入明细与统计说明默认折叠 |
+| 详情卡 | 340px 以下金额单列，常规两列。620px 起且有六项时分三列。480px 以下配件单列，付款输入字号 16px |
+| 独立小卡 | 270px 及以下两项指标逐行横排。220px 及以下状态放在名称下方，名称最多两行 |
+| 查找资产 | 两种汇总卡右上角提供搜索入口，点分类后在标题下展开明细。搜索框独占一行。分类、状态、排序在 520px 以上并排，356 至 520px 分类独占一行，355px 及以下全部分行。440px 及以下只保留放大镜或关闭图标，金额排在名称与状态下方。输入字号 16px，按钮高度至少 44px。关闭详情后回到原记录，收起面板后回到入口 |
+| 资产待办 | 两种汇总卡共用折叠面板，空列表隐藏。460px 及以下首项预览另起一行，列表状态排到名称下方。筛选和行按钮最小高度 44px。关闭详情后焦点返回对应行，行消失时返回待办标题或卡片标题 |
+| 恢复任务 | 两种汇总卡共用。状态条和各项数量同时显示，筛选与前后任务按钮可换行。仅在管理员展开预检并有任务时显示进度 |
 
 弹窗默认宽度见 `detail-dialog.width`，最大高度（`calc(100dvh - 32px)`），内部滚动、标题栏固定在顶部。**仅详情弹窗的视口 ≤480px** 时，宽度与最大高度各减去（16px），外壳使用 `compact-card` 圆角，正文水平内距（8px）；不改变内部原详情卡的圆角。所有上述阈值均属对应组件，不构成全局屏幕规则。
+
+## 记录设置
+
+使用 HA 自带的菜单、选项、日期和分组表单。新增时先显示记录类型。已有项目排在添加和返回之前，最多五项时平铺，超过五项时收进下拉列表。项目操作页先列常用修改，再列返回，最后放删除。基础信息优先于可折叠的外观区。危险操作明确展示对象和影响，并要求单独确认。
 
 ## Elevation & Depth
 

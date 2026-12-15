@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import calendar
 import math
+from collections import Counter
 from copy import deepcopy
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
+import uuid
 
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -19,6 +23,7 @@ from .const import (
     CONF_RECOVERY_AMOUNT,
     CONF_STATUS,
     CONF_STATUS_CHANGED_AT,
+    CONF_SUB_PERIOD,
     KIND_ASSET,
     KIND_EVENT,
     KIND_MEMORIAL,
@@ -30,6 +35,7 @@ from .const import (
     STATUS_LABELS,
     STATUS_SOLD,
     STATUS_TO_LEGACY_REASON,
+    SUB_PERIOD_MONTHS,
     TERMINAL_STATUSES,
 )
 
@@ -63,6 +69,57 @@ def safe_record_list(value: Any) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)]
 
 
+def history_for_append(record: dict, key: str) -> list[dict]:
+    """A filtered read view must never replace corrupt stored history on append."""
+    rows = record.get(key, [])
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ServiceValidationError(f"历史记录格式异常（{key}），未保存。请展开「数据检查」核对")
+    return rows.copy()
+
+
+def unique_children(value: Any) -> list[dict[str, Any]]:
+    """Only create or select unambiguous children. Never use this view for writes."""
+    rows = safe_record_list(value)
+    ids = Counter(row["id"] for row in rows if isinstance(row.get("id"), str) and row["id"].strip())
+    return [row for row in rows if isinstance(row.get("id"), str) and ids[row["id"]] == 1]
+
+
+def money_amount(value, *, historical=False) -> Decimal:
+    """Keep original precision only for a recorded bill or its balancing correction."""
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        amount = Decimal(str(value))
+        if (not amount.is_finite() or amount < 0
+                or (not historical and amount != amount.quantize(Decimal("0.01")))
+                or Decimal(str(float(amount))) != amount):
+            raise ValueError
+        return amount
+    except (InvalidOperation, ValueError, TypeError, OverflowError) as err:
+        raise ValueError("金额必须是有限的非负数，最多两位小数") from err
+
+
+def record_replacement(item: dict, cost, today: date, request_id: str = "") -> None:
+    """Apply one confirmed replacement to a locked snapshot, preserving legacy totals."""
+    previous = item.get("accumulated_cost", item.get("price", 0))
+    try:
+        amount, accumulated = money_amount(cost), Decimal(str(previous))
+        if any(not value.is_finite() or value < 0 for value in (amount, accumulated)):
+            raise ValueError
+        total = float(accumulated + amount)
+        if not math.isfinite(total):
+            raise ValueError
+    except (InvalidOperation, ValueError, OverflowError) as err:
+        raise ValueError("请核对耗材单价和累计费用") from err
+    item.update(
+        accumulated_cost=total,
+        last_replace=str(today),
+        last_detected_reset=str(today),
+        replacement_revision=uuid.uuid4().hex,
+        last_replacement_request_id=request_id,
+    )
+
+
 def safe_date(value: Any, default: date | None = None) -> date | None:
     """Parse a date-like value."""
     if value in (None, ""):
@@ -77,6 +134,12 @@ def safe_date(value: Any, default: date | None = None) -> date | None:
         return default
 
 
+def configured_months(options: dict) -> int | None:
+    """A custom, missing or malformed period has no standard month count."""
+    period = options.get(CONF_SUB_PERIOD)
+    return SUB_PERIOD_MONTHS.get(period) if isinstance(period, str) else None
+
+
 def add_months_to_date(value: date, months: int) -> date:
     """Add calendar months while preserving the last valid day."""
     month_index = value.month - 1 + months
@@ -86,10 +149,45 @@ def add_months_to_date(value: date, months: int) -> date:
     return date(year, month, day)
 
 
+def active_adjustments(rows: list[dict], *, strict: bool = False) -> list[dict]:
+    """Replay each bill in append order. Reversal rows never cancel a different bill."""
+    if not any(row.get("operation") == "reversal" for row in rows):
+        return rows
+    latest: dict[str, list[dict]] = {}
+    undone: set[str] = set()
+    for row in rows:
+        bill_id = row.get("bill_id")
+        if not isinstance(bill_id, str):
+            if strict:
+                raise ValueError("原账单编号损坏")
+            continue
+        stack = latest.setdefault(bill_id, [])
+        if row.get("operation") != "reversal":
+            stack.append(row)
+            continue
+        target = row.get("reverses_id")
+        valid = (isinstance(target, str) and bool(target) and stack
+                 and stack[-1].get("id") == target
+                 and stack[-1].get("operation") in ("refund", "correction"))
+        if valid:
+            try:
+                amount = Decimal(str(row.get("amount")))
+                valid = amount.is_finite() and amount == -Decimal(str(stack[-1].get("amount")))
+            except InvalidOperation:
+                valid = False
+        if valid:
+            stack.pop()
+            undone.add(target)
+        elif strict:
+            raise ValueError("撤销记录与原调整不匹配")
+    return [row for row in rows if row.get("operation") != "reversal"
+            and not (isinstance(row.get("id"), str) and row["id"] in undone)]
+
+
 def effective_service_records(options: dict[str, Any], field: str) -> list[dict[str, Any]]:
     """Apply the latest linked date revision without overwriting audit sources."""
     revisions = {}
-    for adjustment in safe_record_list(options.get("service_adjustments")):
+    for adjustment in active_adjustments(safe_record_list(options.get("service_adjustments"))):
         bill_id = adjustment.get("bill_id")
         correction = adjustment.get("date_correction")
         if not isinstance(bill_id, str) or adjustment.get("operation") != "correction" or not isinstance(correction, dict):
@@ -168,7 +266,7 @@ def renew_perk_record(item: dict[str, Any], start: date, end: date, *,
               "period_end": item.get(CONF_EXPIRATION_DATE, "")}
     after = {"period_start": str(start), "period_end": str(end)}
     if before != after:
-        history = deepcopy(safe_record_list(item.get("renewal_history")))
+        history = history_for_append(result, "renewal_history")
         history.append({"before": before, "after": after,
                         "recorded_at": str(changed_at), "source": source})
         result["renewal_history"] = history

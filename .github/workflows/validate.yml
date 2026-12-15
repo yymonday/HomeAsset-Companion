@@ -41,6 +41,7 @@ jobs:
           node --check custom_components/device_companion/frontend/device-companion-summary.js
           node --check custom_components/device_companion/frontend/device-companion-compact-card.js
           node --check custom_components/device_companion/frontend/device-companion-images.js
+          node --check custom_components/device_companion/frontend/device-companion-maintenance.js
       - name: Frontend billing tests
         run: node --test tests/*.test.cjs
 

@@ -56,7 +56,9 @@ const api=runtime();
 const state=(attrs={},value='19')=>({state:value,attributes:{integration_domain:'device_companion',category:'数码产品',kind:'asset',friendly_name:'手机',historical_daily_cost:9.05,...attrs}});
 
 test('new card is separately registered, imports incumbent, leaves its size untouched',()=>{
-  assert.ok(compact.includes('import "./device-companion-card.js"'));
+  const version = JSON.parse(fs.readFileSync(path.join(base,'../manifest.json'),'utf8')).version;
+  assert.ok(compact.includes(`import "./device-companion-card.js?v=${version}"`));
+  assert.ok(!compact.includes('import "./device-companion-card.js"'));
   assert.ok(api.registry.has('device-companion-card') && api.registry.has('device-companion-compact-card'));
   assert.notEqual(api.registry.get('device-companion-card'),api.registry.get('device-companion-compact-card'));
   assert.equal(new api.DeviceCompanionCompactCard().getCardSize(),3);
@@ -162,4 +164,55 @@ test('invalid entity is disabled and never creates or calls a detail service',()
   assert.throws(()=>card.setConfig({entity:'light.bad'}),/陪伴主传感器/);
   card.setConfig({entity:'sensor.missing'}); card.hass={states:{}}; card._openDetails();
   assert.equal(card.shadowRoot.querySelector('button').disabled,true); assert.equal(card._detailCard,null);
+});
+
+test('compact respects hidden rows and prioritizes unreadable sensors over stale zero values', () => {
+  const view = api.dcCompactView(state({consumables_list:[
+    {show_on_card:false,percent:5,replacement_due:true},
+    {tracking_available:false,percent:0,replacement_due:true}
+  ],accessories_list:[{show_on_card:false}]}));
+  assert.equal(view.note,'1 项耗材实体不可用');
+  assert.equal(api.dcCompactView(state({accessories_list:[{show_on_card:false}],consumables_list:[
+    {show_on_card:false,percent:5,replacement_due:true}
+  ]})).note, '查看完整详情');
+  assert.equal(api.dcCompactView(state({kind:'service',service_phase:'due_today',
+    service_remain_days:0,expiration_date:'2026-12-13'})).first.value, '今日到期');
+});
+
+test("per-item thresholds override the old ten percent fallback and wait for sensor recovery",()=>{
+  const view=(items,status="active")=>api.dcCompactView(state({status,consumables_list:items}));
+  const ok={percent:5,low_reminder:{enabled:true,status:"normal",threshold:0}};
+  const wait={percent:0,low_reminder:{status:"waiting"}};
+  const low={percent:25,low_reminder:{enabled:true,status:"low",threshold:25}};
+  const missing={percent:null,tracking_available:false,low_reminder:{status:"unavailable"}};
+  assert.equal(view([ok]).warning,false);
+  assert.equal(view([wait]).warning,false);
+  assert.match(view([wait]).note,/已换新待同步/);
+  const mixed=view([low,missing,wait,ok,{...low,show_on_card:false}]);
+  assert.ok(mixed.warning);
+  assert.match(mixed.note,/1 项耗材待更换/);
+  assert.match(mixed.note,/1 项耗材暂无读数/);
+  assert.match(mixed.note,/1 项已换新待同步/);
+  for(const status of ["idle","sold","archived"]) assert.equal(view([low,missing],status).warning,false);
+});
+
+test("missing totals stay distinct from older daily and base-price fallbacks",()=>{
+  assert.equal(api.dcCompactView(state({historical_daily_cost:null,daily_cost:9})).second.value,"—");
+  const service={kind:"service",category:"虚拟服务",current_period_cost:19};
+  assert.equal(api.dcCompactView(state(service)).second.value,"￥19.00");
+  assert.equal(api.dcCompactView(state({...service,current_period_total_cost:null})).second.value,"—");
+  assert.equal(api.dcCompactView(state({...service,current_period_total_cost:0})).second.value,"￥0.00");
+  assert.equal(api.dcCompactView(state({category:"constructor"})).theme,"#C4A484");
+});
+
+test("a summary dialog returns focus to the current matching row instead of an unrelated button",()=>{
+  const env=runtime();
+  const dialog=new env.DeviceCompanionDetailDialog();
+  const owner=env.document.createElement("div");
+  owner.attachShadow();
+  let target=env.document.createElement("button");
+  dialog.show(owner,env.document.createElement("device-companion-card"),"净水器",()=>target);
+  target=env.document.createElement("button");
+  dialog.close();
+  assert.equal(env.focused(),target);
 });

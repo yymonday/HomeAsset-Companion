@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>独立窄版资产汇总 · 本地模拟</title>
+<style>
+body{margin:20px;background:#f7f8fa;color:#222;font:16px/1.5 system-ui}
+h1{font-size:20px}h2,p{font-size:14px}main,nav{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+section{max-width:100%}device-companion-summary-card,device-companion-summary-narrow-card{display:block}
+button{min-height:44px;padding:8px 12px;font:inherit;border:1px solid #aaa;border-radius:8px;background:white;cursor:pointer}
+.dark{--card-background-color:#202124;--primary-text-color:#eee;--secondary-text-color:#bbb;--secondary-background-color:#363638}
+</style>
+<h1>独立窄版资产汇总 · 本地模拟</h1>
+<p>合成数据，仅验证显示与筛选，不连接真实HA。展开说明后可模拟刷新，检查展开状态和金额同步。</p>
+<nav><button id="refresh">模拟投入增加1000</button><button id="empty">模拟无记录</button><button id="edge">模拟超长金额与名称</button><button id="reset">重置示例</button></nav>
+<main></main>
+<script type="module">
+import '/custom_components/device_companion/frontend/device-companion-summary.js?narrow-preview-20261112';
+// Fixture icons only; the installed card uses HA's native MDI implementation.
+customElements.define('ha-icon',class extends HTMLElement{connectedCallback(){this.style.cssText='display:inline-flex;flex-shrink:0;width:var(--mdc-icon-size,14px);height:var(--mdc-icon-size,14px)';this.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h2v16h16v2H3V3m4 10 4-4 4 3 5-7 2 1-7 10-4-4-3 3z"/></svg>';}});
+const specs=[['数码产品',73993.57],['纪念珍藏',21800],['生活家电',5171.55],['交通出行',2338.74],['虚拟服务',2190.8]];
+const base=Object.fromEntries(specs.map(([category,net],i)=>['sensor.demo_'+i,{state:'100',attributes:{integration_domain:'device_companion',kind:'asset',friendly_name:'模拟项目'+i,category,net_investment:net,total_recovery:0,total_consumable_cost:i?0:1536,historical_monthly_cost:i?0:23624.56,current_monthly_cost:i?0:1046.8,total_saved_value:i?0:216}}]));
+let states=structuredClone(base);const cards=[];
+for(const [width,dark,type,filtered] of [[280,false,'narrow',false],[320,false,'narrow',false],[360,false,'narrow',false],[320,true,'narrow',false],[320,false,'narrow',true],[480,false,'original',false]]){
+ const section=document.createElement('section');section.style.width=width+'px';section.classList.toggle('dark',dark);
+ const heading=document.createElement('h2');heading.textContent=`${width}px / ${dark?'深色':'浅色'} / ${type==='original'?'原汇总卡':filtered?'仅数码产品':'独立窄版'}`;section.append(heading);
+ const card=document.createElement(type==='original'?'device-companion-summary-card':'device-companion-summary-narrow-card');
+ card.setConfig({type:'custom:'+card.localName,title:'我的家庭资产',include_entities:filtered?['sensor.demo_0']:[],exclude_entities:[]});section.append(card);document.querySelector('main').append(section);cards.push(card);
+}
+function render(){for(const card of cards)card.hass={states};}
+document.querySelector('#refresh').onclick=()=>{states=structuredClone(base);states['sensor.demo_0'].attributes.net_investment+=1000;render();};
+document.querySelector('#empty').onclick=()=>{states={};render();};
+document.querySelector('#edge').onclick=()=>{states=structuredClone(base);states['sensor.demo_0'].attributes.net_investment=1234567890123.45;states['sensor.demo_0'].attributes.category='超长分类名称用于验证窄卡自然换行不会截断金额';render();};
+document.querySelector('#reset').onclick=()=>{states=structuredClone(base);render();};
+render();
+</script>
+</html>

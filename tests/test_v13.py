@@ -507,7 +507,12 @@ async def test_real_config_and_options_flow_preserves_identity(hass, enable_cust
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "edit_basic"})
     assert flow["step_id"] == "edit_basic"
-    result = await hass.config_entries.options.async_configure(flow["flow_id"], {"device_name": "流程订阅", "purchase_date": "2026-09-12", "total_price": 280.0, "plan_monthly_price": 140.0, "sub_period": "1个月", "service_period_months": 2, "expiration_date": "2026-11-12", "expiry_reminders": True})
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {"device_name": "流程订阅", "purchase_date": "2026-09-12", "total_price": 280.0, "plan_monthly_price": 140.0, "sub_period": "1个月", "service_period_months": 2, "expiration_date": "2026-11-12"})
+    assert result["reason"] == "settings_saved"
+    await hass.async_block_till_done()
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "service_notifications"})
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {"expiry_reminders": True})
     assert result["type"] == "abort"
     await hass.async_block_till_done()
     assert entry.options["expiry_reminders"] is True
@@ -588,3 +593,129 @@ async def test_real_reminder_catchup_reload_and_unload(hass, enable_custom_integ
     assert not lock.locked()
     await integration.async_remove_entry(hass, entry)
     assert entry.entry_id not in hass.data["device_companion"]["entry_locks"]
+
+
+@pytest.mark.parametrize("value", ["12.345", "0.009", True, -1, float("inf"), float("nan"), "9007199254740992.01"])
+def test_actual_money_inputs_reject_invalid_or_unrepresentable_amounts(value):
+    from custom_components.device_companion.config_flow import _number
+    entity = {"entity_id": "sensor.test"}
+    for schema, data in [
+        (integration.RENEW_SCHEMA, {"cost": value}),
+        (integration.SERVICE_CHARGE_SCHEMA, {"charge_type": "other", "cost": value}),
+        (integration.SERVICE_CHARGE_SCHEMA, {"charge_type": "upgrade", "cost": 1, "new_monthly_price": value}),
+        (integration.ADJUST_BILL_SCHEMA, adjustment(cost=value).data),
+        (integration.REPLACE_SCHEMA, {"cons_id": "filter", "cost": value}),
+        (integration.LIFECYCLE_SCHEMA, {"status": "sold", "recovery_amount": value}),
+        (integration.QUICK_ACTION_SCHEMA, {"action": "set_lifecycle", "recovery_amount": value}),
+    ]:
+        with pytest.raises(vol.Invalid):
+            schema({**entity, **data})
+    with pytest.raises(vol.Invalid):
+        _number()(value)
+    assert _number(previous=12.345)(12.345) == 12.345
+    assert _number()("0.10") == .1
+
+
+@pytest.mark.parametrize("paid,months,end,overlap", [
+    ("2027-01-31", 1, "2027-02-28", 28),
+    ("2028-01-31", 1, "2028-02-29", 29),
+    ("2028-02-29", 12, "2029-02-28", 20),
+    ("2028-03-20", 1, "2028-04-20", 0),
+])
+async def test_preview_month_end_leap_and_confirmation(service, monkeypatch, paid, months, end, overlap):
+    from copy import deepcopy
+    entry, hass = service
+    monkeypatch.setattr(integration, "today_local", lambda: date.fromisoformat(paid))
+    entry.options["expiration_date"] = "2028-03-20"
+    entry.options["accessories_list"] = [{"id":"gift", "status":"active", "follow_main_renewal":True}]
+    original = deepcopy(entry.options)
+    payload = {"entity_id":"sensor.test", "paid_at":paid, "months":months}
+    preview = await integration._handle_preview_renewal(
+        hass, SimpleNamespace(data=integration.PREVIEW_RENEWAL_SCHEMA(payload)))
+    assert preview["expiration_date"] == end and preview["overlap_days"] == overlap
+    assert preview["previous_expiration"] == "2028-03-20" and preview["period_start"] == paid
+    assert preview["shortens"] is (end < "2028-03-20")
+    assert entry.options == original
+    write = {**payload, "cost": 0, "request_id":"p1", "expected_renewal":preview["expected_renewal"]}
+    if preview["shortens"]:
+        with pytest.raises(ServiceValidationError, match="缩短"):
+            await integration._handle_renew_service(hass, SimpleNamespace(data=integration.RENEW_SCHEMA(write)))
+        assert entry.options == original
+        write["confirm_shortening"] = True
+    call = SimpleNamespace(data=integration.RENEW_SCHEMA(write))
+    await integration._handle_renew_service(hass, call)
+    await integration._handle_renew_service(hass, call)
+    # Even a manual preview refresh must not turn an uncertain retry into a second bill.
+    fresh = await integration._handle_preview_renewal(hass, SimpleNamespace(data=payload))
+    assert fresh["expected_renewal"] != preview["expected_renewal"]
+    write["expected_renewal"] = fresh["expected_renewal"]
+    write.pop("confirm_shortening", None)
+    await integration._handle_renew_service(hass, SimpleNamespace(data=integration.RENEW_SCHEMA(write)))
+    assert entry.options["expiration_date"] == end
+    assert entry.options["accessories_list"][0]["expiration_date"] == end
+    assert len(entry.options["service_payments"]) == 1
+    assert len(entry.options["payment_requests"]) == 1
+
+
+async def test_preview_legacy_anchor_and_round_only_inferred_payment(service):
+    entry, hass = service
+    entry.options.update(plan_monthly_price=0, current_period_cost=1.01, service_period_months=2)
+    call = SimpleNamespace(data={"entity_id":"sensor.test","months":1})
+    result = await integration._handle_preview_renewal(hass, call)
+    assert result["period_start"] == "2026-10-15" and result["expiration_date"] == "2026-11-15"
+    await integration._handle_renew_service(hass, call)
+    assert entry.options["service_payments"][0]["amount"] == 0.51
+    assert entry.options["plan_monthly_price"] == 0.505
+
+
+
+async def test_legacy_fractional_charge_requires_reconciliation_before_refund(recorded_service):
+    from copy import deepcopy
+    entry, hass = recorded_service
+    charge = {"id":"fractional", "charge_type":"extra_quota", "cost":12.345,
+              "paid_at":"2026-09-20", "period_start":"2026-09-01", "period_end":"2026-09-30"}
+    entry.options.update(service_charges=[charge], accumulated_cost=12.345)
+    before = deepcopy(entry.options)
+    for invalid in [
+        adjustment("refund", 1, bill_id="fractional"),
+        adjustment("correction", 10, bill_id="fractional"),
+        adjustment("correction", 10, bill_id="fractional", confirmed_original_amount="12.34"),
+        adjustment("correction", 10.111, bill_id="fractional", confirmed_original_amount="12.345"),
+    ]:
+        with pytest.raises(ServiceValidationError):
+            await integration._handle_adjust_bill(hass, invalid)
+        assert entry.options == before
+    correct = adjustment("correction", 10, bill_id="fractional", confirmed_original_amount="12.345")
+    correct.data = integration.ADJUST_BILL_SCHEMA(correct.data)
+    await integration._handle_adjust_bill(hass, correct)
+    await integration._handle_adjust_bill(hass, correct)
+    assert entry.options["service_charges"] == before["service_charges"]
+    assert len(entry.options["service_adjustments"]) == 1
+    change = entry.options["service_adjustments"][0]
+    assert change["legacy_original"] == "12.345" and change["amount"] == -2.345
+    assert costs(entry,hass)["current_month_extra_cost"] == 10
+    await integration._handle_adjust_bill(hass, adjustment("refund", 10, bill_id="fractional", request_id="ref"))
+    assert costs(entry,hass)["main_net_investment"] == 140
+    assert costs(entry,hass)["current_month_extra_cost"] == 0
+    assert entry.options["service_charges"] == before["service_charges"]
+
+
+async def test_invalid_charge_never_leaves_partial_receipt_or_plan_change(service):
+    from copy import deepcopy
+    entry, hass = service
+    before = deepcopy(entry.options)
+    for cost, new_price in [(12.345, 10), (10, 12.345)]:
+        with pytest.raises(ServiceValidationError):
+            await integration._handle_service_charge(hass, SimpleNamespace(data={
+                "entity_id":"sensor.test", "cost":cost, "new_monthly_price":new_price,
+                "charge_type":"upgrade", "request_id":"bad",
+            }))
+        assert entry.options == before
+
+
+@pytest.mark.parametrize("months", [True, 0, 1.5, "2.1", "NaN", 121])
+def test_renewal_and_preview_reject_fractional_or_invalid_months(months):
+    for schema in (integration.PREVIEW_RENEWAL_SCHEMA, integration.RENEW_SCHEMA):
+        with pytest.raises(vol.Invalid):
+            schema({"entity_id": "sensor.test", "months": months})
+        assert schema({"entity_id": "sensor.test", "months": "12"})["months"] == 12

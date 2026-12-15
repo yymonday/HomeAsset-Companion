@@ -15,7 +15,15 @@ attrs.service_adjustments=[];
 attrs.main_net_investment=950;
 const receipts=new Map();
 document.querySelector('#fail').onclick=()=>{fail=true;};
-const hass={states:{'sensor.preview':{state:'18',attributes:attrs}},callService:async (_domain,service,payload)=>{
+const hass={states:{'sensor.preview':{state:'18',attributes:attrs}},
+  async callWS({service,service_data:{paid_at,months}}) {
+    if (service!=='preview_renewal') throw new Error('仅支持续订预览');
+    const end=addMonths(paid_at,months),previous=attrs.expiration_date;
+    const overlap=previous?Math.max(0,(Math.min(Date.parse(previous),Date.parse(end))-Math.max(Date.parse(paid_at),Date.parse(attrs.current_period_start)))/86400000):0;
+    return {response:{previous_expiration:previous,expiration_date:end,shortens:!!previous&&end<previous,
+      overlap_days:overlap,expected_renewal:'a'.repeat(64)}};
+  },
+  callService:async (_domain,service,payload)=>{
   if(!receipts.has(payload.request_id)){
     if(service==='record_service_charge')attrs.service_charges.push({id:payload.request_id,charge_type:payload.charge_type,cost:payload.cost,paid_at:payload.paid_at,description:payload.description});
     else if(service==='adjust_service_bill'){
@@ -45,7 +53,15 @@ const hass={states:{'sensor.preview':{state:'18',attributes:attrs}},callService:
       attrs.current_period_total_cost=balance+amount;
       attrs.current_monthly_cost=attrs.current_period_base_monthly_cost=(balance+amount)/original.months_covered;
     }
-    else attrs.service_payments.push({id:payload.request_id,payment_type:'renewal',amount:payload.cost,paid_at:payload.paid_at,period_start:'2026-11-12',period_end:'2026-12-12',months_covered:payload.months});
+    else {
+      const end=addMonths(payload.paid_at,payload.months);
+      if (end<attrs.expiration_date&&!payload.confirm_shortening) throw new Error('尚未确认缩短');
+      attrs.service_payments.push({id:payload.request_id,payment_type:'renewal',amount:payload.cost,paid_at:payload.paid_at,
+        period_start:payload.paid_at,period_end:end,months_covered:payload.months});
+      attrs.current_period_start=payload.paid_at;
+      attrs.expiration_date=attrs.payment_coverage_end=end;
+      attrs.service_remain_days=Math.round((Date.parse(end)-Date.parse(attrs.today))/86400000);
+    }
     receipts.set(payload.request_id,{service,payload});
   }
   document.querySelector('#calls').textContent=`已记账 ${receipts.size} 笔`;

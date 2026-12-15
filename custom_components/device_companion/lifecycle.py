@@ -6,7 +6,6 @@ create observations: current prices cannot reconstruct a past daily cost.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from datetime import date
 from types import SimpleNamespace
 import uuid
@@ -17,7 +16,7 @@ from .const import (
     KIND_ASSET,
     STATUS_IDLE,
 )
-from .helpers import infer_kind, legacy_status, normalize_status_record, safe_date, safe_record_list
+from .helpers import history_for_append, infer_kind, legacy_status, normalize_status_record, safe_date
 
 
 def record_lifecycle_change(hass, entry, options: dict, status: str, *,
@@ -31,7 +30,7 @@ def record_lifecycle_change(hass, entry, options: dict, status: str, *,
             or STATUS_IDLE not in (previous, status)):
         return result
 
-    history = deepcopy(safe_record_list(options.get(CONF_LIFECYCLE_COST_HISTORY)))
+    history = history_for_append(result, CONF_LIFECYCLE_COST_HISTORY)
     # Preserve only a provable old idle boundary, never a guessed past price.
     if previous == STATUS_IDLE:
         old_date = safe_date(options.get(CONF_STATUS_CHANGED_AT))

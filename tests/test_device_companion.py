@@ -1,5 +1,7 @@
 """Regression tests for HomeAsset Companion v1.2.0."""
 
+import asyncio
+import json
 from datetime import date
 from types import SimpleNamespace
 from pathlib import Path
@@ -1223,3 +1225,233 @@ async def test_smart_consumable_auto_detection_records_once(
     await hass.async_block_till_done()
 
     assert entry.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 20.0
+
+
+async def test_replace_replay_reload_conflict_and_legacy_calls(hass, enable_custom_integrations):
+    entry = _real_smart_consumable_entry(auto_record=True)
+    entity_id = await _setup_smart_consumable(hass, entry)
+    payload = {"entity_id": entity_id, "cons_id": "filter", "cost": 10,
+               "request_id": "replace-1", "expected_revision": "0"}
+
+    async def replace(**changes):
+        await hass.services.async_call(DOMAIN, "replace_consumable", {**payload, **changes}, blocking=True)
+
+    await replace()
+    saved = entry.options[CONF_CONSUMABLES_LIST][0]
+    assert saved["accumulated_cost"] == 20
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await replace()
+    with pytest.raises(ServiceValidationError):
+        await replace(cost=20)
+    with pytest.raises(ServiceValidationError):
+        await replace(request_id="replace-2")
+    assert entry.options[CONF_CONSUMABLES_LIST][0] == saved
+    assert len(entry.options["payment_requests"]) == 1
+    hass.states.async_set("sensor.filter_remaining", "98")
+    await hass.async_block_till_done()
+    attrs = hass.states.get(entity_id).attributes["consumables_list"][0]
+    assert attrs["accumulated_cost"] == 20
+    await replace(request_id="replace-2", expected_revision=attrs["replacement_revision"])
+    await replace()
+    assert entry.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 30
+    previous = entry.options[CONF_CONSUMABLES_LIST][0]["replacement_revision"]
+    await replace(request_id="free", expected_revision=previous, cost=0)
+    assert entry.options[CONF_CONSUMABLES_LIST][0]["replacement_revision"] != previous
+    assert entry.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 30
+    await hass.services.async_call(DOMAIN, "quick_action", {
+        "action": "replace_consumable", "entity_id": entity_id, "cons_id": "filter"
+    }, blocking=True)
+    assert entry.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 40
+
+
+async def test_smart_reset_invalidates_stale_manual_replacement(hass, enable_custom_integrations):
+    entry = _real_smart_consumable_entry(auto_record=True)
+    entity_id = await _setup_smart_consumable(hass, entry)
+    old = hass.states.get(entity_id).attributes["consumables_list"][0]
+    hass.states.async_set("sensor.filter_remaining", "95")
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "replace_consumable", {
+            "entity_id": entity_id, "cons_id": "filter", "cost": 10,
+            "request_id": "manual", "expected_revision": old["replacement_revision"],
+        }, blocking=True)
+    assert entry.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 20
+    assert not entry.options.get("payment_requests")
+
+
+@pytest.mark.parametrize("auto_first", [True, False])
+async def test_manual_and_detected_reset_serialize_on_same_lock(monkeypatch, auto_first):
+    entry = _real_smart_consumable_entry(auto_record=True)
+    record = SimpleNamespace(entry_id=entry.entry_id, data=dict(entry.data), options=dict(entry.options))
+    hass = _hass_for_entry(record)
+    monkeypatch.setattr("custom_components.device_companion._resolve_target_entry", _async_return(record))
+    sensor = DeviceCompanionSensor(record)
+    sensor.hass = hass
+    observed = record.options[CONF_CONSUMABLES_LIST][0]
+    manual = _handle_replace_consumable(hass, SimpleNamespace(data={
+        ATTR_ENTITY_ID: "sensor.purifier", "cons_id": "filter", "cost": 10,
+        "request_id": "race", "expected_revision": "0",
+    }))
+    automatic = sensor._async_handle_detected_reset(observed)
+    lock = hass.data[DOMAIN]["entry_locks"].setdefault(entry.entry_id, asyncio.Lock())
+    async with lock:
+        tasks = [asyncio.create_task(job) for job in (
+            (automatic, manual) if auto_first else (manual, automatic)
+        )]
+        await asyncio.sleep(0)
+        assert all(not task.done() for task in tasks)
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    if auto_first:
+        assert results[0] is None and isinstance(results[1], ServiceValidationError)
+        assert not record.options.get("payment_requests")
+    else:
+        assert results == [None, None]
+        assert len(record.options["payment_requests"]) == 1
+    assert record.options[CONF_CONSUMABLES_LIST][0]["accumulated_cost"] == 20
+
+
+async def test_replace_concurrent_replay_and_restored_legacy_cost(monkeypatch):
+    entry = SimpleNamespace(entry_id="asset", data={CONF_KIND: "asset"}, options={
+        CONF_CONSUMABLES_LIST: [{"id": "filter", "price": 0.1}, None, {"id": "other", "price": 8}]
+    })
+    hass = _hass_for_entry(entry)
+    monkeypatch.setattr("custom_components.device_companion._resolve_target_entry", _async_return(entry))
+    payload = {ATTR_ENTITY_ID: "sensor.purifier", "cons_id": "filter", "cost": 0.2, "request_id": "same"}
+    call = SimpleNamespace(data=REPLACE_SCHEMA(payload))
+    await asyncio.gather(*(_handle_replace_consumable(hass, call) for _ in range(3)))
+    assert len(entry.options["payment_requests"]) == 1
+    receipt = entry.options["payment_requests"][0]
+    assert receipt["result"]["cost"] == 0.2 and receipt["result"]["accumulated_cost"] == 0.3
+    assert entry.options[CONF_CONSUMABLES_LIST][1:] == [None, {"id": "other", "price": 8}]
+    restored = SimpleNamespace(entry_id="asset", data=entry.data, options=json.loads(json.dumps(entry.options)))
+    monkeypatch.setattr("custom_components.device_companion._resolve_target_entry", _async_return(restored))
+    await _handle_replace_consumable(_hass_for_entry(restored), call)
+    assert restored.options == entry.options
+    with pytest.raises(ServiceValidationError):
+        await _handle_replace_consumable(
+            _hass_for_entry(restored), SimpleNamespace(data=REPLACE_SCHEMA({**payload, "cons_id": "other"}))
+        )
+    assert restored.options == entry.options
+
+
+@pytest.mark.parametrize("bad", [
+    {"cost": ""}, {"cost": True}, {"cost": -1}, {"cost": float("nan")}, {"cost": float("inf")},
+    {"request_id": "  "}, {"request_id": "x" * 101}, {"expected_revision": ""}, {"cons_id": ""},
+])
+def test_replace_invalid_payload_rejected(bad):
+    with pytest.raises(vol.Invalid):
+        REPLACE_SCHEMA({ATTR_ENTITY_ID: "sensor.purifier", "cons_id": "filter", **bad})
+
+
+@pytest.mark.parametrize("items,cost", [
+    ([{"id": "filter", "price": 10}], 1.234),
+    ([{"id": "filter", "price": 10, "accumulated_cost": "unavailable"}], 50),
+    ([{"id": "filter", "price": 10}, {"id": "filter", "price": 50}], 10),
+    ([], 10),
+])
+async def test_failed_replace_never_leaves_a_receipt_or_partial_write(monkeypatch, items, cost):
+    entry = SimpleNamespace(entry_id="asset", data={CONF_KIND: "asset"}, options={CONF_CONSUMABLES_LIST: items})
+    before = json.loads(json.dumps(entry.options))
+    monkeypatch.setattr("custom_components.device_companion._resolve_target_entry", _async_return(entry))
+    with pytest.raises(ServiceValidationError):
+        await _handle_replace_consumable(_hass_for_entry(entry), SimpleNamespace(data={
+            ATTR_ENTITY_ID:"sensor.purifier", "cons_id":"filter", "cost":cost, "request_id":"failed",
+        }))
+    assert entry.options == before
+
+
+@pytest.mark.parametrize("raw", ["nan", "NaN", "inf", "-inf", "Infinity", "-Infinity", "unknown", "unavailable", "bad"])
+def test_invalid_smart_reading_never_charges_or_triggers_reset(raw):
+    from custom_components.device_companion.sensor import _consumable_metrics
+    item = {"id": "filter", "price": 100, "linked_entity": "sensor.filter",
+            "tracking_mode": TRACKING_MODE_SMART, "last_replace": "2026-12-01"}
+    hass = SimpleNamespace(states={"sensor.filter": SimpleNamespace(state=raw)})
+    metrics = _consumable_metrics(hass, item, date(2026, 12, 13))
+    assert metrics["percent"] is None and not metrics["tracking_available"]
+    assert not metrics["replacement_due"] and metrics["current_daily_cost"] == 0
+    assert not DeviceCompanionSensor._is_replacement_reset(raw, "98")
+    assert not DeviceCompanionSensor._is_replacement_reset("0", raw)
+    hass.states["sensor.filter"].state = "0"
+    zero = _consumable_metrics(hass, item, date(2026, 12, 13))
+    assert zero["tracking_available"] and zero["percent"] == 0 and zero["replacement_due"]
+    assert zero["current_daily_cost"] > 0 and DeviceCompanionSensor._is_replacement_reset("0", "98")
+
+
+@pytest.mark.parametrize("status,day,phase", [
+    ("active", 1, "active"), ("active", 8, "expiring"), ("active", 10, "due_today"),
+    ("active", 11, "expired"), ("canceled", 9, "canceled"), ("canceled", 11, "canceled"),
+])
+def test_service_phase_has_no_conflicting_expiry_warning(status, day, phase):
+    entry = SimpleNamespace(entry_id="service", data={"kind":"service","device_name":"会员",
+        "category":"虚拟服务","purchase_date":"2026-11-10","total_price":100},
+        options={"status":status, "expiration_date":"2026-12-10", "service_period_days":30})
+    sensor = DeviceCompanionSensor(entry)
+    sensor.hass = SimpleNamespace(states={})
+    attrs = sensor._compute(today=date(2026,12,day))[1]
+    assert attrs["service_phase"] == phase
+    labels = [b["label"] for b in attrs["badges"]]
+    assert ("即将到期" in labels) == (phase == "expiring")
+    assert ("今日到期" in labels) == (phase == "due_today")
+    if phase in ("expired", "canceled"):
+        assert attrs["status"] == phase and attrs["current_monthly_cost"] == 0
+
+
+async def test_replace_receipt_survives_reload_with_unchanged_registry(hass, enable_custom_integrations):
+    from homeassistant.helpers import device_registry as dr
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=2, title="净水器",
+        data={"device_name": "净水器", "kind": "asset", "category": "生活家电",
+              "purchase_date": "2026-01-01", "total_price": 1000},
+        options={"status": "active", "sync_to_calendar": False, "consumables_list": [{
+            "id": "filter", "name": "滤芯", "price": 100, "cycle": 90, "tracking_mode": "manual",
+            "last_replace": "2026-03-01", "accumulated_cost": 100,
+        }]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    main = registry.async_get_entity_id("sensor", DOMAIN, f"companion_{entry.entry_id}")
+
+    def identity():
+        rows = er.async_entries_for_config_entry(registry, entry.entry_id)
+        return sorted((row.entity_id, row.unique_id, row.device_id) for row in rows)
+
+    def attrs():
+        return hass.states.get(main).attributes
+
+    before = identity()
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device and before and all(row[2] == device.id for row in before)
+    totals = [attrs()["total_consumable_cost"]]
+    for request, cost in [("first", 100), ("first", 100), ("second", 100), ("free", 0)]:
+        if len(totals) == 2:
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+        else:
+            revision = attrs()["consumables_list"][0]["replacement_revision"]
+        await hass.services.async_call(DOMAIN, "replace_consumable", {
+            "entity_id": main, "cons_id": "filter", "request_id": request,
+            "expected_revision": revision, "cost": cost,
+        }, blocking=True)
+        await hass.async_block_till_done()
+        totals.append(attrs()["total_consumable_cost"])
+        assert attrs()["consumables_list"][0]["id"] == "filter"
+        assert identity() == before
+    assert totals == [100, 200, 200, 300, 300]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("expiration,phase", [(None, "no_expiry"), ("永久", "permanent")])
+def test_no_expiration_service_phase_never_warns(expiration, phase):
+    entry = SimpleNamespace(entry_id="service", data={"kind": "service", "device_name": "会员",
+        "category": "虚拟服务", "purchase_date": "2026-11-10", "total_price": 100},
+        options={"status": "active", "expiration_date": expiration})
+    sensor = DeviceCompanionSensor(entry)
+    sensor.hass = SimpleNamespace(states={})
+    attrs = sensor._compute(today=date(2026, 12, 13))[1]
+    assert attrs["service_phase"] == phase
+    assert not any(b["label"] in ("即将到期", "今日到期") for b in attrs["badges"])

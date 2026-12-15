@@ -34,6 +34,11 @@ _REFERENCE = re.compile(r"/local/device_companion/(dc_img_[0-9a-f]{32}(?:_displa
 _LOGGER = logging.getLogger(__name__)
 
 
+def is_managed_image(name: object) -> bool:
+    """Use the same filename policy for exports and reversible cleanup."""
+    return isinstance(name, str) and _MANAGED.fullmatch(name) is not None
+
+
 class ImageError(Exception):
     def __init__(self, code: str, status: int = 400):
         super().__init__(code)
@@ -193,15 +198,19 @@ class ImageManager:
         self.processing = image_processing(hass)
         self.store = Store(hass, 1, f"{DOMAIN}.image_trash")
         self.trash = {}
+        self.trash_incomplete = False
         self.previews = {}
 
     async def async_load(self):
-        records = (await self.store.async_load()) or {}
+        records = await self.store.async_load()
+        if records is None:
+            records = {}
         self.trash = {key: value for key, value in records.items()
                       if isinstance(key, str) and re.fullmatch(r"[0-9a-f]{32}", key)
                       and isinstance(value, dict) and isinstance(value.get("created"), (int, float))
                       and isinstance(value.get("files"), list) and value["files"]
-                      and all(isinstance(name, str) and _MANAGED.fullmatch(name) for name in value["files"])} if isinstance(records, dict) else {}
+                      and all(is_managed_image(name) for name in value["files"])} if isinstance(records, dict) else {}
+        self.trash_incomplete = self.trash != records
 
     async def async_targets(self, entity_id):
         entry = await self.resolve_entry(self.hass, entity_id)
@@ -414,7 +423,7 @@ def _disk_references(config_dir):
 def _inventory(directory):
     groups = {}
     for path in directory.iterdir():
-        if path.is_symlink() or not path.is_file() or not _MANAGED.fullmatch(path.name):
+        if path.is_symlink() or not path.is_file() or not is_managed_image(path.name):
             continue
         stem = path.name.split("_display.")[0].split("_thumb.")[0] if "_display." in path.name or "_thumb." in path.name else path.name
         stat = path.stat()

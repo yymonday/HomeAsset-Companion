@@ -1,15 +1,15 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-20T16:06:17Z",
+  "generatedAt": "2026-12-13T16:43:33Z",
   "title": "Design System: HomeAsset Companion",
   "extensions": {
     "shadows": [
-      { "name": "detail-card", "value": "8px 8px 24px rgba(0,0,0,0.06), -8px -8px 24px rgba(255,255,255,0.7)", "purpose": "仅原详情卡外层，保留原值。" },
-      { "name": "summary-card", "value": "8px 8px 24px rgba(0,0,0,.05), -8px -8px 24px rgba(255,255,255,.8)", "purpose": "仅既有汇总卡外层，不与详情阴影合并。" },
-      { "name": "compact-card", "value": "5px 6px 18px rgba(0,0,0,.06),-4px -4px 14px rgba(255,255,255,.15)", "purpose": "仅独立小卡外层。" },
+      { "name": "detail-card", "value": "0 6px 18px rgba(0,0,0,.065)", "purpose": "详情卡外层。" },
+      { "name": "summary-card", "value": "0 4px 16px rgba(0,0,0,.06)", "purpose": "仅既有汇总卡外层，不与详情阴影合并。" },
+      { "name": "compact-card", "value": "0 3px 12px rgba(0,0,0,.06)", "purpose": "仅独立小卡外层。" },
       { "name": "detail-dialog", "value": "8px 12px 32px rgba(0,0,0,.18)", "purpose": "仅详情弹窗外壳。" },
       { "name": "detail-panel", "value": "0 4px 12px rgba(0,0,0,0.03)", "purpose": "详情统计与进度面板的原有轻阴影。" },
-      { "name": "summary-tile", "value": "inset 1px 1px 4px rgba(0,0,0,.03),0 2px 8px rgba(0,0,0,.04)", "purpose": "仅汇总指标块。" }
+      { "name": "summary-tile", "value": "none", "purpose": "汇总指标块使用浅底和细边框。" }
     ],
     "motion": [
       { "name": "compact-hover", "value": "background-color .15s ease", "purpose": "仅小卡按钮，且仅 prefers-reduced-motion:no-preference；不作为全局动效。" }
