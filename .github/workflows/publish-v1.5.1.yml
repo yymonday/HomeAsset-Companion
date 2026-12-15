@@ -1,0 +1,74 @@
+name: Publish HomeAsset v1.5.1
+
+on:
+  push:
+    branches:
+      - "publish/v1.5.1"
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.repository == 'yymonday/HomeAsset-Companion' && github.actor == 'yymonday' && github.ref == 'refs/heads/publish/v1.5.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: yymonday/HomeAsset-Companion
+      TARGET: efd9bb87194d40803e77919bcbbda256b438ed4e
+      CHECK: "49599740696"
+    steps:
+      - name: Check the pinned revision, successful validation and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$TARGET"
+          gh api "repos/$GH_REPO/actions/runs/$CHECK" | jq -e --arg rev "$TARGET" '
+            .head_sha == $rev and .head_branch == "main" and .event == "push"
+            and .path == ".github/workflows/validate.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$CHECK/jobs" | jq -e '
+            ([.jobs[].name] | sort) == ["hacs", "hassfest", "pytest", "syntax"]
+            and all(.jobs[]; .conclusion == "success")'
+          gh api "repos/$GH_REPO/tags?per_page=100" | jq -e 'all(.[]; .name != "v1.5.1")'
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "v1.5.0"
+          gh api "repos/$GH_REPO/contents/docs/RELEASE_v1.5.1.md?ref=$TARGET" --jq .content | base64 -d > notes.md
+          echo "43471d0ce862614fa3ff9c1101e68923ade84c5956a14a98638cb7c38b5864ce  notes.md" | sha256sum -c -
+      - name: Publish the validated main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create v1.5.1 --repo "$GH_REPO" --target "$TARGET" --latest \
+            --title "v1.5.1 · 家庭资产与日常维护" --notes-file notes.md
+          test "$(gh api "repos/$GH_REPO/commits/v1.5.1" --jq .sha)" = "$TARGET"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '
+            .tag_name == "v1.5.1" and .draft == false and .prerelease == false'
+      - name: Check the released source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-all-errors --max-time 60 \
+            "https://codeload.github.com/$GH_REPO/zip/refs/tags/v1.5.1" -o release.zip
+          python3 - <<'PY'
+          from hashlib import sha256
+          from zipfile import ZipFile
+          import json
+          with ZipFile("release.zip") as z:
+              assert z.testzip() is None
+              root, = {p.split("/", 1)[0] for p in z.namelist()}
+              assert sha256(z.read(root + "/hacs.json")).hexdigest() == "19918ccd2e43f6b231303ab69e3498329e1e9b4b7ac467c2bfc60346486a276f"
+              prefix = root + "/custom_components/device_companion/"
+              files = sorted(f for f in z.namelist() if f.startswith(prefix) and not f.endswith("/"))
+              assert len(files) == 28
+              assert json.loads(z.read(prefix + "manifest.json"))["version"] == "1.5.1"
+              h = sha256()
+              for f in files:
+                  h.update(f[len(prefix):].encode() + bytes([0]) + z.read(f) + bytes([0]))
+              print("Verified files",len(files),"SHA256",h.hexdigest())
+              assert h.hexdigest() == "c9e3bdedaef815f7d85c8d5f3741208e67bacc89212b03a7755e612848559a8d"
+          PY
