@@ -1,0 +1,565 @@
+{
+  "title": "HomeAsset Companion",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a record",
+        "description": "Choose a category for a physical item. For subscriptions, choose Virtual service. For keepsakes, choose Collectible. To track a date only, choose Event. You can change the category of a physical item later.",
+        "data": {
+          "category": "Record type"
+        }
+      },
+      "setup_device": {
+        "title": "Add a device or appliance",
+        "data": {
+          "device_name": "Name",
+          "purchase_date": "Purchase date",
+          "total_price": "Purchase price of the main item",
+          "has_installment": "Paid in installments",
+          "has_consumable": "Has consumables"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image (optional)",
+            "description": "Leave blank to use the category icon.",
+            "data": {
+              "device_image": "Main image URL"
+            }
+          }
+        }
+      },
+      "setup_service": {
+        "title": "Add a virtual service",
+        "description": "Enter the amount paid and the period it covers. For example, if the monthly fee is 140 and you prepaid 280, enter 2 months. Days tracked do not count as payments.",
+        "data": {
+          "device_name": "Service name",
+          "purchase_date": "Coverage start date",
+          "total_price": "Amount prepaid",
+          "plan_monthly_price": "Monthly fee (reference only)",
+          "sub_period": "Standard renewal interval",
+          "service_period_months": "Months covered by this payment (defaults to the standard interval)",
+          "expiration_date": "Expiration date (required for custom intervals)"
+        }
+      },
+      "setup_memorial": {
+        "title": "Add a collectible",
+        "data": {
+          "device_name": "Item name",
+          "purchase_date": "Anniversary or purchase date",
+          "total_price": "Purchase price or base value",
+          "anniversary_name": "Anniversary name",
+          "is_wearing": "Currently worn"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image (optional)",
+            "description": "Leave blank to use the category icon.",
+            "data": {
+              "device_image": "Main image URL"
+            }
+          }
+        }
+      },
+      "setup_event": {
+        "title": "Add an event",
+        "description": "Events are excluded from asset totals.",
+        "data": {
+          "device_name": "Event name",
+          "purchase_date": "Event date",
+          "anniversary_name": "Calendar display name"
+        }
+      },
+      "installment_step": {
+        "title": "Set up installments",
+        "data": {
+          "installment_months": "Number of months",
+          "installment_interest": "Total interest"
+        }
+      },
+      "consumable_step": {
+        "title": "Add the first consumable",
+        "description": "Enter a name, cost and tracking method. The next step shows only the relevant settings. Leave the name blank to skip.",
+        "data": {
+          "consumable_name": "Consumable name (leave blank to skip)",
+          "consumable_price": "Default replacement cost",
+          "tracking_mode": "Tracking method"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        }
+      },
+      "first_consumable_manual": {
+        "title": "Set a manual interval",
+        "description": "The estimate uses the start date and interval in days. Log replacements on the detail card. Costs are not added automatically.",
+        "data": {
+          "start_date": "Date the current consumable entered service",
+          "cycle": "Replacement interval (days)"
+        }
+      },
+      "first_consumable_smart": {
+        "title": "Link an entity",
+        "description": "Read the remaining level from the selected entity. By default, you only receive reminders. Enable automatic logging to record the default cost when a reset is detected.",
+        "data": {
+          "start_date": "Date the current consumable entered service",
+          "linked_entity": "Remaining level or replacement alert entity",
+          "auto_record_replacement": "Automatically record cost on reset"
+        }
+      }
+    },
+    "error": {
+      "expiration_required": "Enter an expiration date for a custom interval.",
+      "linked_entity_required": "Select an entity for linked tracking.",
+      "cycle_required": "The manual interval must be greater than zero days.",
+      "expiration_before_start": "The expiration date cannot precede the start date."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Record settings",
+        "menu_options": {
+          "edit_basic": "Basic information",
+          "manage_consumables": "Consumables and reminders",
+          "manage_consumable": "Add a consumable",
+          "manage_acc_select": "Manage accessories",
+          "manage_acc_add": "Add an accessory",
+          "service_notifications": "Calendar and expiration reminders",
+          "manage_perk_select": "Included benefits",
+          "manage_perk_add": "Add a benefit",
+          "manage_mem_select": "Keepsakes",
+          "manage_mem_add": "Add a keepsake",
+          "edit_payment": "Payments and installments",
+          "edit_warranty": "Main item warranty and extended coverage",
+          "manage_lifecycle": "Lifecycle"
+        },
+        "description": "**{item_name}**  \n{summary}\n\n{hint}"
+      },
+      "edit_basic": {
+        "title": "Edit basic information",
+        "data": {
+          "device_name": "Name",
+          "category": "Display category",
+          "purchase_date": "Start date",
+          "total_price": "Main item price or initial payment",
+          "sync_to_calendar": "Sync with the Home Assistant calendar",
+          "sub_period": "Renewal interval",
+          "plan_monthly_price": "Monthly fee (reference only)",
+          "service_period_months": "Months covered by the current payment",
+          "expiration_date": "Expiration date",
+          "anniversary_name": "Anniversary name",
+          "story": "Story",
+          "location": "Storage location",
+          "is_wearing": "Currently worn",
+          "linked_price_entity": "Reference price entity"
+        },
+        "description": "{billing_note}",
+        "sections": {
+          "appearance": {
+            "name": "Image (optional)",
+            "description": "Leave blank to use the category icon.",
+            "data": {
+              "device_image": "Main image URL"
+            }
+          }
+        }
+      },
+      "confirm_category": {
+        "title": "Confirm display category change",
+        "description": "Changing from “{previous}” to “{next}” updates the category, card colors and summary grouping.\n\nThe item remains a physical device. Its entity ID, images, installments, accessories, consumables, warranties, repairs and lifecycle history are preserved. Other edits will be saved too. To track a subscription, collectible or event, create a new record.",
+        "data": {
+          "confirm": "Confirm the category change and save all edits"
+        }
+      },
+      "resolve_basic_conflict": {
+        "title": "Review updated information",
+        "description": "Your edits have not been saved. These fields or linked billing periods have changed.\n\n{values}\n\nYour choice will also save your other edits. Closing this window discards all edits.",
+        "data": {
+          "resolution": "How should these changes be handled?"
+        }
+      },
+      "manage_acc_select": {
+        "title": "Select an accessory",
+        "data": {
+          "selected_item": "Accessory"
+        },
+        "description": "Accessories for “{item_name}” ({count}). Select one to manage it or add one at the end of the list."
+      },
+      "manage_perk_select": {
+        "title": "Select a benefit",
+        "data": {
+          "selected_item": "Benefit"
+        },
+        "description": "Benefits for “{item_name}” ({count}). Select one to manage it or add one at the end of the list."
+      },
+      "manage_mem_select": {
+        "title": "Select a keepsake",
+        "data": {
+          "selected_item": "Keepsake"
+        },
+        "description": "Keepsakes for “{item_name}” ({count}). Select one to manage it or add one at the end of the list."
+      },
+      "manage_acc_add": {
+        "title": "Add an accessory",
+        "data": {
+          "name": "Name",
+          "price": "Purchase price or value",
+          "purchase_date": "Purchase or effective date",
+          "is_installment": "Pay in installments"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "For installments, enter the term and interest in the next step. Expand Image and card visibility to adjust display settings."
+      },
+      "manage_acc_edit": {
+        "title": "Edit accessory",
+        "data": {
+          "name": "Name",
+          "price": "Purchase price or value",
+          "purchase_date": "Purchase or effective date"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "Expand Image and card visibility to adjust display settings. Hiding the item preserves its record and costs."
+      },
+      "manage_perk_add": {
+        "title": "Add a benefit",
+        "data": {
+          "name": "Name",
+          "price": "Face value of benefit",
+          "purchase_date": "Purchase or effective date",
+          "follow_main_renewal": "Renew with the main service"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "Renewing with the main service preserves any explicit expiration date. Turn this off to set a separate expiration date in the next step."
+      },
+      "manage_perk_edit": {
+        "title": "Edit benefit",
+        "data": {
+          "name": "Name",
+          "price": "Face value of benefit",
+          "purchase_date": "Purchase or effective date",
+          "follow_main_renewal": "Renew with the main service"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "Renewing with the main service preserves any explicit expiration date. Turn this off to set a separate expiration date in the next step."
+      },
+      "manage_mem_add": {
+        "title": "Add a keepsake",
+        "data": {
+          "name": "Name",
+          "price": "Purchase price or value",
+          "purchase_date": "Purchase or effective date",
+          "is_wearing": "Currently worn or carried"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "Expand Image and card visibility to adjust display settings. After saving, use the item list to change the status or hide the item."
+      },
+      "manage_mem_edit": {
+        "title": "Edit keepsake",
+        "data": {
+          "name": "Name",
+          "price": "Purchase price or value",
+          "purchase_date": "Purchase or effective date",
+          "is_wearing": "Currently worn or carried"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        },
+        "description": "Expand Image and card visibility to adjust display settings. Hiding the item preserves its record and costs."
+      },
+      "edit_consumable_select": {
+        "title": "Select a consumable",
+        "data": {
+          "selected_consumable": "Consumable"
+        },
+        "description": "Consumables for “{item_name}” ({count}). Select one to manage it or add one at the end of the list."
+      },
+      "edit_consumable_form": {
+        "title": "Edit consumable details",
+        "data": {
+          "edit_name": "Consumable name",
+          "edit_price": "Default replacement cost"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        }
+      },
+      "manage_consumable": {
+        "title": "Add a consumable",
+        "description": "The next step shows only the settings for your tracking method. Changes are saved after the final step.",
+        "data": {
+          "new_name": "Consumable name",
+          "new_price": "Default replacement cost",
+          "tracking_mode": "Tracking method"
+        },
+        "sections": {
+          "appearance": {
+            "name": "Image and card visibility",
+            "description": "Hiding this item on the detail card keeps its costs in the totals. You can show it again in settings.",
+            "data": {
+              "image": "Image URL",
+              "show_on_card": "Show on detail card"
+            }
+          }
+        }
+      },
+      "manage_lifecycle": {
+        "title": "Lifecycle status",
+        "description": "**{item_name}** · {status}\n\n{hint}",
+        "data": {
+          "status": "Change to"
+        }
+      },
+      "edit_payment": {
+        "title": "Main item payment method",
+        "description": "Select installments to set the term and interest. Turning installments off preserves the previous settings but excludes them from current installment calculations.",
+        "data": {
+          "is_installment": "Pay in installments"
+        }
+      },
+      "accessory_payment": {
+        "title": "Accessory payment method",
+        "description": "Select installments to set the term and interest. Turning installments off preserves the previous settings but excludes them from current installment calculations.",
+        "data": {
+          "is_installment": "Pay in installments"
+        }
+      },
+      "payment_installment": {
+        "title": "Installment details",
+        "description": "Enter the total term and interest. If you paid off the balance early, enter the fee in the next step.",
+        "data": {
+          "installment_months": "Total term (months)",
+          "installment_interest": "Total interest",
+          "early_payoff": "Paid off early"
+        }
+      },
+      "payment_payoff": {
+        "title": "Early payoff fee",
+        "description": "Enter 0 if there was no extra fee.",
+        "data": {
+          "early_payoff_fee": "Additional early payoff fee"
+        }
+      },
+      "accessory_add_installment": {
+        "title": "Installments for the new accessory",
+        "description": "The accessory is saved when you finish. To record a later payoff, open Payments and installments for this accessory.",
+        "data": {
+          "installment_months": "Total term (months)",
+          "installment_interest": "Total interest"
+        }
+      },
+      "accessory_actions": {
+        "title": "Manage linked item",
+        "description": "{group} · **{item_name}** · {status}\n\nTo hide the item, expand Image and card visibility under Basic information.",
+        "menu_options": {
+          "manage_acc_edit": "Edit basic information",
+          "manage_perk_edit": "Edit basic information",
+          "manage_mem_edit": "Edit basic information",
+          "accessory_payment": "Payments and installments",
+          "accessory_status": "Lifecycle",
+          "delete_accessory": "Delete this item",
+          "accessory_warranty": "Accessory warranty and extended coverage",
+          "manage_acc_select": "Back to accessories",
+          "manage_perk_select": "Back to benefits",
+          "manage_mem_select": "Back to keepsakes",
+          "init": "Back to record settings"
+        }
+      },
+      "perk_expiration": {
+        "title": "Set a separate expiration date",
+        "description": "This benefit no longer renews with the main service. Enter its actual expiration date. This will not record a payment for the main service.",
+        "data": {
+          "expiration_date": "Benefit expiration date"
+        }
+      },
+      "manage_consumables": {
+        "title": "Consumables and reminders"
+      },
+      "consumable_actions": {
+        "title": "Manage consumable",
+        "description": "**{item_name}**\n\nEditing details keeps all costs and replacement history. Log actual replacements on the detail card.",
+        "menu_options": {
+          "edit_consumable_form": "Edit basic information and visibility",
+          "consumable_tracking": "Set tracking method",
+          "consumable_reminder": "Low level reminders",
+          "delete_consumable": "Delete this consumable",
+          "manage_consumables": "Back to consumables",
+          "init": "Back to record settings"
+        }
+      },
+      "consumable_tracking": {
+        "title": "Select tracking method",
+        "description": "Manual intervals and linked entities have separate settings. Switching methods preserves accumulated costs, compatibility fields and inactive settings.",
+        "data": {
+          "tracking_mode": "Tracking method"
+        }
+      },
+      "consumable_manual": {
+        "title": "Set a manual interval",
+        "description": "The estimate uses the start date and interval in days. Log replacements on the detail card. Costs are not added automatically.",
+        "data": {
+          "start_date": "Date the current consumable entered service",
+          "cycle": "Replacement interval (days)"
+        }
+      },
+      "consumable_smart": {
+        "title": "Link an entity",
+        "description": "Read the remaining level from the selected entity. By default, you only receive reminders. Enable automatic logging to record the default cost when a reset is detected.",
+        "data": {
+          "start_date": "Date the current consumable entered service",
+          "linked_entity": "Remaining level or replacement alert entity",
+          "auto_record_replacement": "Automatically record cost on reset"
+        }
+      },
+      "accessory_status": {
+        "title": "Change linked item status",
+        "description": "**{item_name}** · {status}\n\n{hint}",
+        "data": {
+          "status": "Change to"
+        }
+      },
+      "lifecycle_recovery": {
+        "title": "Record sale proceeds",
+        "description": "Mark “{item_name}” as sold. Sale proceeds reduce the net cost. Close this window to cancel.",
+        "data": {
+          "recovery_amount": "Actual sale proceeds"
+        }
+      },
+      "delete_accessory": {
+        "title": "Confirm item deletion",
+        "description": "Deleting “{item_name}” ({group}) also removes its purchase cost. This cannot be undone here. {effect}\n\nTo hide the item instead, turn off card visibility under Basic information.",
+        "data": {
+          "confirm_delete": "I confirm deletion of this item and its local records"
+        }
+      },
+      "delete_consumable": {
+        "title": "Confirm consumable deletion",
+        "description": "Deleting “{item_name}” removes all its accumulated costs and changes historical totals. This cannot be undone here.\n\nTo hide the item instead, turn off card visibility under Basic information.",
+        "data": {
+          "confirm_delete": "I confirm deletion of this item and its local records"
+        }
+      },
+      "edit_warranty": {
+        "title": "Main item warranty and extended coverage",
+        "description": "**{item_name}**\n\nEnter or extend the last day of coverage. Home Assistant can notify you 30, 7 and 1 days before coverage ends and on the last day. Clearing the warranty removes the date, reminders and warranty calendar events but keeps repair history.",
+        "data": {
+          "expires_on": "Last day of warranty coverage",
+          "reminders": "Enable warranty reminders",
+          "clear": "Clear warranty settings (ignore the date above)"
+        }
+      },
+      "accessory_warranty": {
+        "title": "Accessory warranty and extended coverage",
+        "description": "**{item_name}**\n\nEnter or extend the last day of coverage. Home Assistant can notify you 30, 7 and 1 days before coverage ends and on the last day. Clearing the warranty removes the date, reminders and warranty calendar events but keeps repair history.",
+        "data": {
+          "expires_on": "Last day of warranty coverage",
+          "reminders": "Enable warranty reminders",
+          "clear": "Clear warranty settings (ignore the date above)"
+        }
+      },
+      "consumable_reminder": {
+        "title": "Low consumable level reminders",
+        "description": "Set Home Assistant notifications for “{item_name}”. Manual intervals are checked at 9 AM local time. Linked tracking uses valid readings. You receive one reminder at or below the threshold and another at zero. Set the threshold to 0 for depletion alerts only. Reminders pause while idle or inactive.",
+        "data": {
+          "enabled": "Enable low level reminders",
+          "threshold": "Remaining level threshold (0–99%)"
+        }
+      },
+      "service_notifications": {
+        "title": "Calendar and expiration reminders",
+        "description": "These options are independent. Changing reminders does not affect expiration dates, billing periods or payments.",
+        "data": {
+          "sync_to_calendar": "Sync with the Home Assistant calendar",
+          "expiry_reminders": "Expiration reminders (7 days before, 3 days before and on the day at 9 AM)"
+        }
+      }
+    },
+    "abort": {
+      "settings_saved": "Settings saved",
+      "replacement_changed": "Replacement history changed. Settings were not saved. Reopen tracking settings and check the last replacement date.",
+      "initial_payment_locked": "The first payment has already been recorded. Changes were not saved. Select it in the billing details on the detail card and choose Correct or Refund.",
+      "no_consumables": "This record has no consumables.",
+      "item_not_found": "This item no longer exists. Reopen settings.",
+      "repair_archive_invalid": "The accessory was not deleted because the repair archive is incomplete. Check its repair history.",
+      "warranty_changed": "The warranty or item changed. Changes were not saved. Reopen warranty settings to review.",
+      "consumable_reminder_changed": "The consumable or reminder settings changed. Changes were not saved. Reopen reminders for this consumable.",
+      "invalid_history": "The existing record has an invalid format. Changes were not saved. Expand Data check on the detail card to review.",
+      "category_canceled": "Canceled. No changes were saved.",
+      "category_changed": "The record type or category changed, or the new category is unavailable. Changes were not saved. Reopen settings to review.",
+      "delete_target_changed": "This item changed and was not deleted. Reopen the list to review.",
+      "lifecycle_changed": "The status, expiration date or sale proceeds changed. Changes were not saved. Reopen Lifecycle to review."
+    },
+    "error": {
+      "linked_entity_required": "Select an entity for linked tracking.",
+      "cycle_required": "The manual interval must be greater than zero days.",
+      "expiration_required": "Enter an expiration date for a custom interval.",
+      "expiration_before_start": "The expiration date cannot precede the start date.",
+      "confirmation_required": "Select the confirmation checkbox or close this window to cancel deletion.",
+      "invalid_warranty": "Choose a valid warranty end date on or after the purchase date."
+    }
+  }
+}

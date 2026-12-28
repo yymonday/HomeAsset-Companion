@@ -423,7 +423,8 @@ async def test_initial_device_consumable_flow_is_conditional_and_flattens_sectio
 def test_interaction_translations_have_all_new_steps_and_sections():
     base = Path(__file__).parents[1] / "custom_components/device_companion"
     strings = json.loads((base/"strings.json").read_text())
-    assert strings == json.loads((base/"translations/zh-Hans.json").read_text())
+    assert strings == json.loads((base / "translations/en.json").read_text())
+    assert strings["config"]["step"]["user"]["title"] == "Add a record"
     for step in ("edit_payment","accessory_payment","payment_installment","payment_payoff","accessory_actions","consumable_actions","manage_consumables","consumable_tracking","consumable_manual","consumable_smart","accessory_status","lifecycle_recovery","delete_accessory","delete_consumable","perk_expiration"):
         assert strings["options"]["step"][step]["title"]
     for step in ("edit_consumable_form","manage_acc_edit","manage_perk_add"):
@@ -1082,3 +1083,26 @@ async def test_service_and_memorial_child_menus_have_no_asset_actions(hass, asse
         flow = await manager.async_configure(flow["flow_id"], {"next_step_id": "delete_accessory"})
         assert "维修" not in flow["description_placeholders"]["effect"]
         manager.async_abort(flow["flow_id"])
+
+
+
+def test_english_fallback_matches_chinese_keys_and_placeholders():
+    import re
+    from string import Formatter
+
+    folder = Path(__file__).parents[1] / "custom_components/device_companion/translations"
+
+    def fields(text):
+        return sorted(name for _, name, _, _ in Formatter().parse(text) if name is not None)
+
+    def compare(en, zh):
+        if isinstance(zh, dict):
+            assert en.keys() == zh.keys()
+            for key in zh:
+                compare(en[key], zh[key])
+        else:
+            assert en.strip() and not re.search(r"[\u3400-\u9fff]", en)
+            assert fields(en) == fields(zh)
+
+    compare(json.loads((folder / "en.json").read_text()),
+            json.loads((folder / "zh-Hans.json").read_text()))

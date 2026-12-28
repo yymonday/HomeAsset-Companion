@@ -1,7 +1,11 @@
 # HomeAsset Companion 项目交接
 
-> 当前版本为 [v1.5.1](docs/RELEASE_v1.5.1.md)。实机验收基于 [1.5.1b16](docs/TEST_HA_b16.md)，使用 HA Core 2026.12.2 和临时记录。
+> 上一版本为 [v1.5.1](docs/RELEASE_v1.5.1.md)。实机验收基于 [1.5.1b16](docs/TEST_HA_b16.md)，使用 HA Core 2026.12.2 和临时记录。
 > 远端仓库：<https://github.com/yymonday/HomeAsset-Companion>
+
+## 1.5.2 · 配置页面英文回退（2026-12-29）
+
+当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.2` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
 
 ## 项目简介
 

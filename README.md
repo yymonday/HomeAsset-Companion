@@ -2,16 +2,20 @@
 
 HomeAsset Companion 是一个 Home Assistant 自定义集成，用于记录家庭设备、家电、订阅服务、耗材、配件与纪念物品的生命周期。
 
-> 正式发布版本：**v1.5.1 资产管理与日常维护**
+> 正式发布版本：**v1.5.2 英文回退修复**
 > HACS 最低 Home Assistant 版本：**2026.6.0**
 
 [安装](#安装) · [添加前端卡片](#添加前端卡片资源) · [从旧版升级](#从旧版升级) · [服务动作](#服务动作) · [报告问题](https://github.com/yymonday/HomeAsset-Companion/issues)
 
 **HACS 安装**　当前请使用 [HACS 自定义仓库](https://my.home-assistant.io/redirect/hacs_repository/?owner=yymonday&repository=HomeAsset-Companion&category=integration)，选择 Integration。所有卡片随集成一起安装。发布版见 [GitHub Releases](https://github.com/yymonday/HomeAsset-Companion/releases/latest)。更新前请先备份，并按实际安装版本配置卡片资源。
 
+### 1.5.2 · 配置页面英文回退（2026-12-29）
+
+当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.2` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
+
 ### 1.5.1 · 记录设置和资产筛选
 
-本版整合了下方各测试阶段的改动。升级后请把已有卡片的版本参数改为 `?v=1.5.1` 并刷新。见[升级说明](docs/RELEASE_v1.5.1.md)和[b16 验收记录](docs/TEST_HA_b16.md)。
+本版整合了下方各测试阶段的改动。见[升级说明](docs/RELEASE_v1.5.1.md)和[b16 验收记录](docs/TEST_HA_b16.md)。
 
 在 **设置 → 设备与服务 → HomeAsset Companion** 打开对应记录的设置。首页会显示当前记录、状态和可管理的项目数。新增记录时，直接选择实物分类、虚拟服务、纪念珍藏或纪念事件。
 
@@ -210,7 +214,7 @@ v1.5.0 增加独立小卡、分场景管理、图片管理和闲置日均节点�
 - 图片支持固定目标、预览后确认保存、失败保留草稿重试，大小卡共享物品默认图；后台完整解码、校正方向、去元数据并生成缩略图。管理员可手动核对疑似无引用图片，确认后仅移入可恢复暂存，不永久删除、不自动清空。
 - 主体设备转闲置记录日期和当时日均，之后历史日均继续计算；恢复使用追加节点。原详情「日均详情」按需展开，旧金额不回算，未知历史不猜补；不新增主力/备用角色、分类目录或第二套日均。
 
-如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.1`，类型选 **JavaScript Module**，并使用以下配置。
+如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.2`，类型选 **JavaScript Module**，并使用以下配置。
 
 ```yaml
 type: custom:device-companion-compact-card
@@ -322,7 +326,7 @@ custom_components/device_companion
 
 服务 `device_companion.renew_service_perk` 使用主服务 `entity_id` 和稳定的 `perk_id`；默认同步，独立模式设 `follow_main_renewal: false` 并提供 `start_date` 与 `expiration_date`。独立到期日必须晚于起始日和今天，起始日不能早于首次生效日；可提供稳定的 `request_id` 防止重试重复登记。
 
-升级 v1.5.1 后，现有前端资源的缓存参数均更新为 `?v=1.5.1`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
+升级 v1.5.2 后，现有前端资源的缓存参数均更新为 `?v=1.5.2`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
 
 ## 添加前端卡片资源
 
@@ -331,9 +335,9 @@ custom_components/device_companion
 前往 **设置 → 仪表盘 → 右上角菜单 → 资源**。下列地址适用于 1.5.1。三条资源使用与集成一致的版本参数。
 
 ```text
-/device_companion/device-companion-card.js?v=1.5.1
-/device_companion/device-companion-summary.js?v=1.5.1
-/device_companion/device-companion-compact-card.js?v=1.5.1
+/device_companion/device-companion-card.js?v=1.5.2
+/device_companion/device-companion-summary.js?v=1.5.2
+/device_companion/device-companion-compact-card.js?v=1.5.2
 ```
 
 资源类型均选择 **JavaScript Module**。
