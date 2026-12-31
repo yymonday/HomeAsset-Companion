@@ -2,20 +2,26 @@
 
 HomeAsset Companion 是一个 Home Assistant 自定义集成，用于记录家庭设备、家电、订阅服务、耗材、配件与纪念物品的生命周期。
 
-> 正式发布版本：**v1.5.3 托管图片与珍藏配置**
+> 正式发布版本：**v1.5.4 原生实体图片与卡片加载**
 > HACS 最低 Home Assistant 版本：**2026.6.0**
 
 [安装](#安装) · [添加前端卡片](#添加前端卡片资源) · [从旧版升级](#从旧版升级) · [服务动作](#服务动作) · [报告问题](https://github.com/yymonday/HomeAsset-Companion/issues)
 
 **HACS 安装**　当前请使用 [HACS 自定义仓库](https://my.home-assistant.io/redirect/hacs_repository/?owner=yymonday&repository=HomeAsset-Companion&category=integration)，选择 Integration。所有卡片随集成一起安装。发布版见 [GitHub Releases](https://github.com/yymonday/HomeAsset-Companion/releases/latest)。更新前请先备份，并按实际安装版本配置卡片资源。
 
+### 1.5.4 · 原生实体图片与卡片加载（2026-12-31）
+
+HA 原生实体列表和更多信息使用图标，不再请求未签名的托管图。普通 /local/ 图片与外链仍可显示。托管图的稳定引用保留在 `device_image`，大小卡片按原方式签名取图。图片路径、连接及用户不变时，其他实体更新不会中断加载或反复重试失败图片。需要重新取图时可刷新页面。
+
+升级后重启 Home Assistant，把已注册的卡片资源参数更新为 `?v=1.5.4` 并刷新。无需重新上传图片或更改记录。
+
 ### 1.5.3 · 托管图片与珍藏配置（2026-12-31）
 
-托管图片移至 HA 配置目录下的 `device_companion_images`，通过认证接口读取。清理仅核对本集成记录。纪念珍藏可以不绑定参考价格实体，也可清空后保存。升级前请备份，升级后重启并更新卡片资源参数为 `?v=1.5.3`。
+托管图片移至 HA 配置目录下的 `device_companion_images`，通过认证接口读取。清理仅核对本集成记录。纪念珍藏可以不绑定参考价格实体，也可清空后保存。升级前请备份，升级后重启并更新卡片资源参数为 `?v=1.5.4`。
 
 ### 1.5.2 · 配置页面英文回退（2026-12-29）
 
-当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.3` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
+当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.4` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
 
 ### 1.5.1 · 记录设置和资产筛选
 
@@ -218,7 +224,7 @@ v1.5.0 增加独立小卡、分场景管理、图片管理和闲置日均节点�
 - 图片支持固定目标、预览后确认保存、失败保留草稿重试，大小卡共享物品默认图；后台完整解码、校正方向、去元数据并生成缩略图。管理员可手动核对疑似无引用图片，确认后仅移入可恢复暂存，不永久删除、不自动清空。
 - 主体设备转闲置记录日期和当时日均，之后历史日均继续计算；恢复使用追加节点。原详情「日均详情」按需展开，旧金额不回算，未知历史不猜补；不新增主力/备用角色、分类目录或第二套日均。
 
-如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.3`，类型选 **JavaScript Module**，并使用以下配置。
+如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.4`，类型选 **JavaScript Module**，并使用以下配置。
 
 ```yaml
 type: custom:device-companion-compact-card
@@ -330,7 +336,7 @@ custom_components/device_companion
 
 服务 `device_companion.renew_service_perk` 使用主服务 `entity_id` 和稳定的 `perk_id`；默认同步，独立模式设 `follow_main_renewal: false` 并提供 `start_date` 与 `expiration_date`。独立到期日必须晚于起始日和今天，起始日不能早于首次生效日；可提供稳定的 `request_id` 防止重试重复登记。
 
-升级 v1.5.3 后，现有前端资源的缓存参数均更新为 `?v=1.5.3`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
+升级 v1.5.4 后，现有前端资源的缓存参数均更新为 `?v=1.5.4`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
 
 ## 添加前端卡片资源
 
@@ -339,9 +345,9 @@ custom_components/device_companion
 前往 **设置 → 仪表盘 → 右上角菜单 → 资源**。下列地址适用于 1.5.1。三条资源使用与集成一致的版本参数。
 
 ```text
-/device_companion/device-companion-card.js?v=1.5.3
-/device_companion/device-companion-summary.js?v=1.5.3
-/device_companion/device-companion-compact-card.js?v=1.5.3
+/device_companion/device-companion-card.js?v=1.5.4
+/device_companion/device-companion-summary.js?v=1.5.4
+/device_companion/device-companion-compact-card.js?v=1.5.4
 ```
 
 资源类型均选择 **JavaScript Module**。

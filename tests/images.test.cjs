@@ -197,3 +197,33 @@ test('only exact managed paths are signed and a late reply cannot replace a newe
   assert.equal(img.src,'https://example.invalid/manual.png');
   assert.equal(calls.length,1);
 });
+
+test('one image request per path, connection and user, including failure and in-flight updates', async () => {
+  const local = runtime({Event});
+  let count = 0, errors = 0, clears = 0;
+  const img = {removeAttribute(){ clears++; }, dispatchEvent(){ errors++; }};
+  const path = '/api/device_companion/image/dc_img_' + 'c'.repeat(32) + '.png';
+  const other = path.replace('ccc','ddd');
+  let done;
+  const hass = {connection:{}, user:{id:'a'}, callWS:({path}) => {
+    count++;
+    return new Promise(resolve => { done = () => resolve({path:path+'?authSig=fixture'}); });
+  }};
+  const run = (value=path, ctx=hass) => local.dcShowImage(img, value, ctx);
+  const first = run();
+  for (let n=0;n<20;n++) await run(path,{...hass});
+  assert.deepEqual([count,clears],[1,1]);
+  done(); await first;
+  for (let n=0;n<20;n++) await run();
+  assert.deepEqual([count,clears],[1,1]);
+  img.dispatchEvent(new Event('error'));
+  await run();
+  assert.equal(count,1);
+  const next=run(other); done(); await next;
+  assert.equal(img.src,other+'?authSig=fixture');
+  const reconnect={...hass,connection:{}};
+  const third=run(other,reconnect); done(); await third;
+  const changed={...reconnect,user:{id:'b'},callWS:async()=>{count++;throw Error('fixture');}};
+  for(let n=0;n<20;n++) await run(other,changed);
+  assert.deepEqual([count,clears,errors],[4,4,2]);
+});

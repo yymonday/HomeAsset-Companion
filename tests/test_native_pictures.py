@@ -77,7 +77,11 @@ async def test_native_dashboard(hass, hass_client_no_auth, hass_access_token,
             row = page.locator("hui-entities-card").get_by_text("Demo", exact=False).first
             await row.wait_for(timeout=20000)
             await row.click()
-            await page.locator("ha-more-info-dialog").wait_for(timeout=12000)
+            # The custom element host has no layout box. Check the rendered
+            # dialog inside its shadow DOM and the selected entity title.
+            dialog = page.locator("ha-more-info-dialog")
+            await dialog.locator('[role="dialog"]:visible, dialog[open]:visible, .mdc-dialog__surface:visible').first.wait_for(timeout=12000)
+            await dialog.get_by_text("Demo", exact=False).first.wait_for(timeout=12000)
             await page.wait_for_timeout(500)
             assert not images and not denied
             assert await page.evaluate("document.querySelector('home-assistant').hass.connected")

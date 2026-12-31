@@ -216,3 +216,10 @@ test("a summary dialog returns focus to the current matching row instead of an u
   dialog.close();
   assert.equal(env.focused(),target);
 });
+
+test('compact prefers configured override then managed path then native image',()=>{
+  const attrs={device_image:'/api/device_companion/image/dc_img_'+'d'.repeat(32)+'.png',entity_picture:'/local/user.png'};
+  assert.equal(api.dcCompactView(state(attrs),{}).image,attrs.device_image);
+  assert.equal(api.dcCompactView(state(attrs),{image:'/local/card.png'}).image,'/local/card.png');
+  assert.equal(api.dcCompactView(state({entity_picture:attrs.entity_picture}),{}).image,attrs.entity_picture);
+});
