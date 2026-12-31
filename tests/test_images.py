@@ -18,7 +18,7 @@ from custom_components.device_companion import _entry_lock, _handle_update_item_
 from custom_components.device_companion.const import DOMAIN, DATA_LOCKS
 from custom_components.device_companion.images import (
     IMAGE_RECEIPTS, ImageManager, ImageError, ImageManageView, ImageCleanupView,
-    MAX_UPLOAD_BYTES, _disk_references, _move_files, prepare_image, write_image,
+    MAX_UPLOAD_BYTES, _move_files, prepare_image, write_image,
 )
 
 
@@ -212,16 +212,19 @@ def aged_pair(env):
 
 
 @pytest.mark.asyncio
-async def test_cleanup_protects_data_card_yaml_and_thumb_references(image_env):
+async def test_cleanup_only_reads_own_entries(image_env):
     env = image_env; image = aged_pair(env)
     env.hass.config_entries.async_update_entry(env.entry,data={**env.entry.data,"device_image":image["url"]})
     assert not (await env.manager.async_preview())["candidates"]
     env.hass.config_entries.async_update_entry(env.entry,data={k:v for k,v in env.entry.data.items() if k != "device_image"})
     env.hass.data["lovelace"] = {"dashboards":{"test":SimpleNamespace(async_load=AsyncMock(return_value={"image":image["thumbnail_url"]}))}}
-    assert not (await env.manager.async_preview())["candidates"]
+    assert (await env.manager.async_preview())["candidates"]
+    env.hass.data["lovelace"]["dashboards"]["test"].async_load.assert_not_called()
     env.hass.data.pop("lovelace")
     yaml = Path(env.hass.config.path("dashboard.yaml")); yaml.write_text("image: " + image["url"])
-    assert not (await env.manager.async_preview())["candidates"]
+    other = MockConfigEntry(domain="other_fixture", data={"image": image["url"]})
+    other.add_to_hass(env.hass)
+    assert (await env.manager.async_preview())["candidates"]
     yaml.unlink()
     assert len((await env.manager.async_preview())["candidates"]) == 1
 
@@ -258,7 +261,7 @@ async def test_cleanup_rechecks_before_moving(image_env, change):
     if change == "reference": env.hass.config_entries.async_update_entry(env.entry,data={**env.entry.data,"device_image":image["url"]})
     if change == "file": (env.directory / payload["filenames"][0]).write_bytes(b"changed")
     if change == "expiry": env.manager.previews[payload["preview_id"]]["created"] = 1
-    if change == "incomplete": env.hass.data["lovelace"] = {"dashboards":{"bad":SimpleNamespace(async_load=AsyncMock(side_effect=OSError("no")))}}
+    if change == "incomplete": env.manager.trash_incomplete = True
     if change == "confirmation": payload["confirm_external_references"] = False
     with pytest.raises(ImageError): await env.manager.async_quarantine(payload)
     assert len(list(env.directory.iterdir())) == 2 and not env.manager.trash
@@ -313,8 +316,6 @@ async def test_cleanup_requires_admin_and_invalid_storage_ids_are_rejected(image
 
 def test_reference_scan_prunes_uploads_and_moves_refuse_symlink_or_overwrite(tmp_path):
     (tmp_path / "www").mkdir(); (tmp_path / "www" / "ignore.yaml").write_text("irrelevant")
-    refs, issues = _disk_references(tmp_path)
-    assert not refs and not issues
     source = tmp_path / "source"; source.mkdir(); destination = tmp_path / "destination"; destination.mkdir()
     name = "dc_img_" + "1"*32 + ".png"
     (source / name).write_bytes(b"old"); (destination / name).write_bytes(b"existing")
@@ -358,3 +359,111 @@ async def test_http_upload_binding_errors_limits_and_admin_cleanup(hass,hass_cli
     await hass.config_entries.async_reload(entry.entry_id); await hass.async_block_till_done()
     assert entry.data["device_image"] == result["url"]
     assert len([resource for resource in hass.http.app.router.resources() if resource.canonical == "/api/device_companion/images"]) == 1
+
+
+async def test_private_migration_restart_and_interruption(image_env, monkeypatch):
+    from custom_components.device_companion.images import async_prepare_images, PRIVATE, LEGACY, _read_private
+    env = image_env
+    img = aged_pair(env)
+    name = Path(img["url"]).name
+    old = env.directory / name
+    raw = old.read_bytes()
+    foreign = env.directory / "custom.png"
+    foreign.write_bytes(b"fixture")
+    data = {**env.entry.data, "device_image": LEGACY + name + "?v=1"}
+    options = deepcopy(dict(env.entry.options))
+    options["accessories_list"][0]["image"] = LEGACY + name
+    options["consumables_list"][0]["image"] = LEGACY + name
+    env.hass.config_entries.async_update_entry(env.entry, data=data, options=options)
+    unlink = Path.unlink
+    def interrupt(path, *args, **kwargs):
+        if path == old:
+            raise OSError("interrupted")
+        return unlink(path, *args, **kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", interrupt)
+        with pytest.raises(ImageError, match="public_image_migration_incomplete"):
+            await async_prepare_images(env.hass)
+        live = env.directory.parents[1] / "device_companion_images"
+        assert old.samefile(live / name)
+        assert env.entry.data == data
+    for _ in range(2):
+        await async_prepare_images(env.hass)
+        assert not old.exists() and foreign.read_bytes() == b"fixture"
+        assert _read_private(live, name)[0] == raw
+        assert env.entry.data["device_image"] == PRIVATE + name
+        for key in ("accessories_list", "consumables_list"):
+            assert env.entry.options[key][0]["image"] == PRIVATE + name
+        # Simulate an interrupted Config Entry persistence after the file move.
+        env.hass.config_entries.async_update_entry(env.entry, data=data, options=options)
+
+
+async def test_private_collision_and_links(image_env):
+    from custom_components.device_companion.images import async_prepare_images, _read_private
+    env = image_env
+    live = await async_prepare_images(env.hass)
+    name = Path(aged_pair(env)["url"]).name
+    (live / name).write_bytes(b"unrelated")
+    with pytest.raises(ImageError, match="public_image_migration_incomplete"):
+        await async_prepare_images(env.hass)
+    assert (env.directory / name).exists() and (live / name).read_bytes() == b"unrelated"
+    link = "dc_img_" + "c"*32 + ".webp"
+    (live / link).symlink_to(env.directory / name)
+    for invalid in (link, name, "../" + name, "user.jpg", "x/" + name):
+        with pytest.raises(ImageError):
+            _read_private(live, invalid)
+
+
+async def test_archive_before_after_migration_and_private_restore(image_env):
+    from zipfile import ZipFile
+    from custom_components.device_companion.archive_view import RecordArchiveView
+    from custom_components.device_companion.archive import read_archive
+    from custom_components.device_companion.images import async_prepare_images, LEGACY, PRIVATE
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    env = image_env
+    pair = aged_pair(env)
+    main, thumb = [Path(pair[k]).name for k in ("url", "thumbnail_url")]
+    unused = Path(aged_pair(env)["url"]).name
+    isolated = "dc_img_" + "e" * 32 + ".png"
+    (env.directory / isolated).write_bytes(photo())
+    os.utime(env.directory / isolated, (1, 1))
+    preview = await env.manager.async_preview()
+    batch = (await env.manager.async_quarantine({"preview_id": preview["preview_id"],
+        "filenames": [isolated], "confirm_external_references": True}))["quarantine_id"]
+    link = "https://example.invalid/synthetic.png"
+    options = deepcopy(dict(env.entry.options))
+    options["accessories_list"][0]["image"] = LEGACY + thumb
+    options["consumables_list"][0]["image"] = link
+    env.hass.config_entries.async_update_entry(env.entry,
+        data={**env.entry.data, "device_image": LEGACY + main}, options=options)
+    second = MockConfigEntry(domain=DOMAIN, version=2, title="Shared", data=dict(env.entry.data),
+                             disabled_by=ConfigEntryDisabler.USER)
+    second.add_to_hass(env.hass)
+    view = RecordArchiveView(env.manager)
+    async def export():
+        response = await view.get({"hass_user": SimpleNamespace(is_admin=True)})
+        assert response.status == 200
+        saved, manifest = read_archive(response.body)
+        with ZipFile(BytesIO(response.body)) as z:
+            assert len(z.namelist()) == len(set(z.namelist())) == 7
+            assert "images/" + unused in z.namelist()
+            assert f"trash/{batch}/{isolated}" in z.namelist()
+            assert b"authSig" not in z.read("records.json")
+        _, report = await view.async_preflight(saved, manifest)
+        assert report["read_only"] and not report["missing_images"] and report["links_only"] == 1
+        assert saved.counts["images"] == 4 and saved.counts["trash_images"] == 1
+        assert len(saved.content["records"]) == 2
+        assert saved.content["image_trash"][batch]["files"] == [isolated]
+        return saved, manifest
+    before, manifest = await export()
+    env.manager.directory = await async_prepare_images(env.hass)
+    after, _ = await export()
+    assert {k:v for k,v in before.files.items() if k != "records.json"} == {k:v for k,v in after.files.items() if k != "records.json"}
+    assert second.data["device_image"] == env.entry.data["device_image"] == PRIVATE + main
+    assert env.entry.options["accessories_list"][0]["show_on_card"] is False
+    assert env.entry.options["consumables_list"][0]["image"] == link
+    _, report = await view.async_preflight(before, manifest)
+    assert not report["missing_images"] and report["read_only"] and not report["image_conflicts"]
+    await env.manager.async_restore({"quarantine_id": batch})
+    assert (env.manager.directory / isolated).is_file() and not (env.directory / isolated).exists()

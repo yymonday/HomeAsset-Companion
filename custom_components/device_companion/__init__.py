@@ -87,6 +87,10 @@ from .images import (
     ImageCleanupView,
     ImageError,
     ImageManager,
+    PrivateImageView,
+    async_prepare_images,
+    private_name,
+    private_url,
     ImageManageView,
     MAX_UPLOAD_BYTES,
     image_lock,
@@ -302,8 +306,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN].setdefault(DATA_LOCKS, {})
 
-    upload_dir = Path(hass.config.path("www", DOMAIN))
-    await hass.async_add_executor_job(upload_dir.mkdir, 0o777, True, True)
+    upload_dir = await async_prepare_images(hass)
 
     await hass.http.async_register_static_paths(
         [
@@ -338,6 +341,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     manager = ImageManager(hass, upload_dir, _resolve_target_entry, _entry_lock)
     await manager.async_load()
     hass.data[DOMAIN]["image_manager"] = manager
+    hass.http.register_view(PrivateImageView(hass, upload_dir))
     hass.http.register_view(ImageManageView(manager))
     hass.http.register_view(ImageCleanupView(manager))
     hass.http.register_view(RecordArchiveView(manager))
@@ -1150,7 +1154,8 @@ async def _handle_update_item_image(hass: HomeAssistant, call: ServiceCall) -> N
     entry = await _resolve_target_entry(hass, call.data[ATTR_ENTITY_ID])
     item_id = call.data["item_id"]
     image_url = call.data["image_url"].strip()
-    if not image_url.startswith(("/local/", "http://", "https://")):
+    image_url = private_url(image_url)
+    if not private_name(image_url) and not image_url.startswith(("/local/", "http://", "https://")):
         raise ServiceValidationError("图片地址必须是 /local/、http:// 或 https://")
 
     def mutate(options: dict) -> None:

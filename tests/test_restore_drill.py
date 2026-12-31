@@ -353,7 +353,7 @@ def _attempt(target, raw, fault=None):
         stage = Path(temp)
         result = _run(stage, "create" if fault in (None, "damaged") else fault, raw)
         if fault == "collision":
-            assert result == "collision" and list((stage / "www" / DOMAIN).glob("*.webp"))
+            assert result == "collision" and list((stage / "device_companion_images").glob("*.webp"))
             assert [p.read_bytes() for p in (stage / ".storage").rglob("*.webp")] == [b"keep"]
             return result
         if fault == "interrupt":
@@ -362,7 +362,7 @@ def _attempt(target, raw, fault=None):
         action, ids = result
         assert action == "created"
         if fault == "damaged":
-            next((stage / "www" / DOMAIN).glob("*_display.webp")).unlink()
+            next((stage / "device_companion_images").glob("*_display.webp")).unlink()
             return _run(stage, "damaged", raw)
         assert _run(stage, "check", raw) == ("unchanged", ids)
         assert not target.exists()
@@ -384,7 +384,7 @@ def test_restore_cold_restart_repeat_and_image_journal(tmp_path, synthetic):
     batch, = saved.content["image_trash"]
     names = saved.content["image_trash"][batch]["files"]
     # Simulate a stop between the two file moves, before the journal could be cleared.
-    live = target / "www" / DOMAIN
+    live = target / "device_companion_images"
     private = target / ".storage" / f"{DOMAIN}_image_trash" / batch
     (private / names[0]).rename(live / names[0])
     assert _run(target, "resume") == "resumed"

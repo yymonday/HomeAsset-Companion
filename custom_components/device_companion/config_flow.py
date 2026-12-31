@@ -86,7 +86,7 @@ from .helpers import (
     today_local,
     unique_children,
 )
-from .images import image_lock
+from .images import image_lock, private_url
 from .lifecycle import record_lifecycle_change
 from .maintenance import apply_maintenance, preserve_removed_repairs, warranty_state
 
@@ -136,6 +136,9 @@ def _with_appearance(user_input):
     appearance = values.pop("appearance", {})
     if isinstance(appearance, dict):
         values.update({key: value for key, value in appearance.items() if key in ("image", CONF_DEVICE_IMAGE, "show_on_card")})
+    for key in ("image", CONF_DEVICE_IMAGE):
+        if key in values:
+            values[key] = private_url(values[key])
     return values
 
 
@@ -631,6 +634,8 @@ def _basic_snapshot(schema, options):
     values = _with_appearance({
         field.schema: field.default() for field in schema.schema if field.default is not vol.UNDEFINED
     })
+    if CONF_LINKED_PRICE_ENTITY in schema.schema and options.get(CONF_LINKED_PRICE_ENTITY):
+        values[CONF_LINKED_PRICE_ENTITY] = options[CONF_LINKED_PRICE_ENTITY]
     if CONF_TOTAL_PRICE in values:
         values[CONF_TOTAL_PRICE] = safe_float(values[CONF_TOTAL_PRICE])
     if CONF_SUB_PERIOD in values:
@@ -886,6 +891,8 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is None:
             return self._show_basic(dict(self.config_entry.data), self._latest_options())
         values = _with_appearance(user_input)
+        if self._basic_kind == KIND_MEMORIAL and self._basic_original.get(CONF_LINKED_PRICE_ENTITY):
+            values.setdefault(CONF_LINKED_PRICE_ENTITY, None)
         if CONF_SERVICE_PERIOD_MONTHS in values:
             values[CONF_SERVICE_PERIOD_MONTHS] = int(values[CONF_SERVICE_PERIOD_MONTHS])
         patch = {key: value for key, value in values.items() if value != self._basic_original.get(key)}
@@ -970,7 +977,10 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
 
         for key, value in patch.items():
             target = data if key in _BASIC_DATA_FIELDS else options
-            target[key] = value
+            if key == CONF_LINKED_PRICE_ENTITY and value is None:
+                target.pop(key, None)
+            else:
+                target[key] = value
         return None
 
     def _show_category_confirmation(self):
@@ -1134,7 +1144,8 @@ class DeviceCompanionOptionsFlowHandler(config_entries.OptionsFlow):
             schema[
                 vol.Optional(
                     CONF_LINKED_PRICE_ENTITY,
-                    default=options.get(CONF_LINKED_PRICE_ENTITY, ""),
+                    description={"suggested_value": options[CONF_LINKED_PRICE_ENTITY]}
+                    if options.get(CONF_LINKED_PRICE_ENTITY) else {},
                 )
             ] = selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor")

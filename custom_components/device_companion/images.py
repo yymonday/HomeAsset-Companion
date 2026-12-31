@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import logging
 import os
+import stat
 from pathlib import Path
 import re
 import time
@@ -30,7 +31,7 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 32_000_000
 IMAGE_RECEIPTS = "image_upload_receipts"
 _MANAGED = re.compile(r"dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:png|jpg|webp)\Z")
-_REFERENCE = re.compile(r"/local/device_companion/(dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:png|jpg|webp))")
+_REFERENCE = re.compile(r"(?:/local/device_companion|/api/device_companion/image)/(dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:png|jpg|webp))")
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -110,6 +111,7 @@ def prepare_image(payload: bytes) -> PreparedImage:
 
 def write_image(directory: Path, image: PreparedImage) -> dict:
     """Only new random files; remove our own partial output on a failed write."""
+    _guard(directory)
     stem = f"dc_img_{uuid.uuid4().hex}"
     outputs = [(directory / f"{stem}_display.webp", image.display),
                (directory / f"{stem}_thumb.webp", image.thumbnail)]
@@ -123,8 +125,8 @@ def write_image(directory: Path, image: PreparedImage) -> dict:
         for path in created:
             path.unlink(missing_ok=True)
         raise
-    return {"url": f"/local/{DOMAIN}/{outputs[0][0].name}",
-            "thumbnail_url": f"/local/{DOMAIN}/{outputs[1][0].name}",
+    return {"url": f"/api/{DOMAIN}/image/{outputs[0][0].name}",
+            "thumbnail_url": f"/api/{DOMAIN}/image/{outputs[1][0].name}",
             "width": image.width, "height": image.height, "bytes": len(image.display)}
 
 
@@ -175,9 +177,9 @@ def _target(entry, target: str):
 
 
 def _safe_url(value):
-    if not isinstance(value, str) or len(value) > 1024 or not value.strip().startswith(("/local/", "https://", "http://")):
+    if not isinstance(value, str) or len(value) > 1024 or not (value.strip().startswith(("/local/", "https://", "http://")) or private_name(value.strip())):
         raise ImageError("invalid_image_url")
-    return value.strip()
+    return private_url(value.strip())
 
 
 def _revision(value):
@@ -287,24 +289,13 @@ class ImageManager:
         references, issues = set(), []
         # A durable move journal may contain files not yet moved after a crash.
         references.update(name for record in self.trash.values() for name in record["files"])
-        for entry in self.hass.config_entries.async_entries():
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
             options = dict(entry.options)
-            if entry.domain == DOMAIN:
-                options.pop(IMAGE_RECEIPTS, None)  # Receipts are audit, not live image use.
+            options.pop(IMAGE_RECEIPTS, None)
             references.update(_REFERENCE.findall(json.dumps([dict(entry.data), options], ensure_ascii=False, default=str)))
-        lovelace = self.hass.data.get("lovelace")
-        dashboards = lovelace.get("dashboards") if isinstance(lovelace, dict) else getattr(lovelace, "dashboards", None)
-        if lovelace is not None and not isinstance(dashboards, dict):
-            issues.append("无法核对仪表盘缓存")
-        for dashboard in dashboards.values() if isinstance(dashboards, dict) else []:
-            try:
-                config = await dashboard.async_load(False)
-                references.update(_REFERENCE.findall(json.dumps(config, ensure_ascii=False, default=str)))
-            except Exception as err:  # Different HA versions use their own missing-config class.
-                if type(err).__name__ != "ConfigNotFound":
-                    issues.append("部分仪表盘无法读取")
-        disk_refs, disk_issues = await self.hass.async_add_executor_job(_disk_references, Path(self.hass.config.config_dir))
-        return references | disk_refs, issues + disk_issues
+        if self.trash_incomplete:
+            issues.append("暂存清单不完整")
+        return references, issues
 
     async def async_preview(self):
         async with image_lock(self.hass):
@@ -318,7 +309,7 @@ class ImageManager:
             self.previews[token] = {"created": time.time(), "candidates": candidates}
             return {"preview_id": token, "candidates": candidates, "issues": issues, "can_clean": not issues,
                     "trash": [{"id": key, "files": value["files"], "created": value["created"]} for key, value in self.trash.items()],
-                    "notice": "仅为疑似无引用图片。无法识别未保存的卡片、动态模板及外部链接；请人工核对。移至暂存可撤销，不会永久删除。"}
+                    "notice": "仅为疑似无引用图片。只检查本集成记录，不检查仪表盘、其他集成、模板及外部链接；请人工核对。移至暂存可撤销，不会永久删除。"}
 
     async def async_quarantine(self, payload):
         if payload.get("confirm_external_references") is not True:
@@ -384,43 +375,8 @@ class ImageManager:
             return {"success": True}
 
 
-def _disk_references(config_dir):
-    references, issues = set(), []
-    storage = config_dir / ".storage"
-    if storage.is_symlink():
-        return references, ["存储目录为链接，无法安全核对引用"]
-    files = list(storage.glob("lovelace*")) if storage.exists() else []
-    files.extend(storage / name for name in ("core.area_registry", "core.floor_registry", "core.label_registry") if (storage / name).exists())
-    # Bounded read-only scan of configuration YAML, not uploads, source or backups.
-    excluded = {"www", "custom_components", "deps", "backups", ".git", ".storage", "blueprints"}
-    visited = 0
-    def scan_error(_error):
-        issues.append("部分配置目录无法读取")
-    for root, directories, names in os.walk(config_dir, followlinks=False, onerror=scan_error):
-        visited += 1
-        if visited > 1000:
-            return references, ["配置目录较多，无法完成引用核对"]
-        for name in list(directories):
-            if name in excluded:
-                directories.remove(name)
-            elif (Path(root) / name).is_symlink():
-                directories.remove(name)
-                issues.append("存在链接目录，无法完整核对配置引用")
-        files.extend(Path(root) / name for name in names if Path(name).suffix in (".yaml", ".yml"))
-        if len(files) > 500:
-            return references, ["配置文件较多，无法完成引用核对"]
-    for path in files:
-        try:
-            if path.is_symlink() or not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
-                issues.append("部分配置文件无法安全核对")
-                continue
-            references.update(_REFERENCE.findall(path.read_text(encoding="utf-8")))
-        except (OSError, UnicodeError):
-            issues.append("部分配置文件无法读取")
-    return references, sorted(set(issues))
-
-
 def _inventory(directory):
+    _guard(directory)
     groups = {}
     for path in directory.iterdir():
         if path.is_symlink() or not path.is_file() or not is_managed_image(path.name):
@@ -436,7 +392,7 @@ def _inventory(directory):
         group["files"].sort()
         group["stamp"].sort()
         group["name"] = next((name for name in group["files"] if "_thumb." not in name), group["files"][0])
-        group["url"] = f"/local/{DOMAIN}/{group['name']}"
+        group["url"] = f"/api/{DOMAIN}/image/{group['name']}"
     return sorted(groups.values(), key=lambda group: group["name"])
 
 
@@ -445,7 +401,7 @@ def _move_files(source, destination, filenames):
     if any(path.is_symlink() for path in (source, *source.parents, destination, *destination.parents)):
         raise ImageError("unsafe_path", 409)
     for name in filenames:
-        if not _MANAGED.fullmatch(name) or (source / name).is_symlink() or not (source / name).is_file() or (destination / name).exists():
+        if not _MANAGED.fullmatch(name) or (source / name).is_symlink() or not (source / name).is_file() or (destination / name).is_symlink() or (destination / name).exists():
             raise ImageError("image_in_use_or_changed", 409)
     destination.mkdir(mode=0o700, parents=True, exist_ok=True)
     moved = []
@@ -567,3 +523,137 @@ async def read_json(request, limit):
     if not isinstance(payload, dict):
         raise ImageError("invalid_request")
     return payload
+
+
+PRIVATE = f"/api/{DOMAIN}/image/"
+LEGACY = f"/local/{DOMAIN}/"
+_TYPES = {".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png"}
+
+
+def private_name(value):
+    if isinstance(value, str) and value.startswith(PRIVATE):
+        name = value[len(PRIVATE):]
+        if is_managed_image(name):
+            return name
+    return None
+
+
+def private_url(value):
+    if isinstance(value, str):
+        path = value.strip().split("?", 1)[0].split("#", 1)[0]
+        if private_name(path):
+            return path
+        if path.startswith(LEGACY) and is_managed_image(path[len(LEGACY):]):
+            return PRIVATE + path[len(LEGACY):]
+    return value
+
+
+def _guard(directory):
+    if directory.is_symlink() or directory.parent.is_symlink():
+        raise ImageError("unsafe_path", 409)
+
+
+def _read_private(directory, name, links=1):
+    if not is_managed_image(name):
+        raise ImageError("not_found", 404)
+    _guard(directory)
+    folder = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != links:
+            raise ImageError("unsafe_path", 409)
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), "rb") as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                raise ImageError("image_changed", 409)
+            raw = stream.read(MAX_UPLOAD_BYTES * 2 + 1)
+    finally:
+        os.close(folder)
+    if len(raw) > MAX_UPLOAD_BYTES * 2:
+        raise ImageError("file_too_large", 413)
+    suffix = Path(name).suffix
+    if not ((suffix == ".webp" and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP")
+            or (suffix == ".png" and raw.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (suffix == ".jpg" and raw.startswith(b"\xff\xd8\xff"))):
+        raise ImageError("invalid_image", 415)
+    return raw, info
+
+
+class PrivateImageView(HomeAssistantView):
+    url = PRIVATE + "{filename}"
+    name = "api:device_companion:private_image"
+    requires_auth = True
+
+    def __init__(self, hass, directory):
+        self.hass = hass
+        self.directory = directory
+
+    async def get(self, request, filename):
+        try:
+            raw, _ = await self.hass.async_add_executor_job(_read_private, self.directory, filename)
+        except (OSError, ImageError):
+            return web.Response(status=404)
+        return web.Response(body=raw, content_type=_TYPES[Path(filename).suffix],
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                     "Referrer-Policy": "no-referrer"})
+
+
+def _migrate_files(old, live):
+    """Publish private name without replacement. The shared inode is the recovery marker."""
+    _guard(live)
+    live.mkdir(mode=0o700, exist_ok=True)
+    _guard(old)
+    incomplete = False
+    if old.exists():
+        for path in old.iterdir():
+            if not is_managed_image(path.name):
+                continue
+            target = live / path.name
+            try:
+                if target.is_symlink():
+                    raise ImageError("unsafe_path")
+                resume = target.exists()
+                _, before = _read_private(old, path.name, 2 if resume else 1)
+                if not resume:
+                    os.link(path, target, follow_symlinks=False)
+                if not all(os.path.samestat(before, item.lstat()) for item in (target, path)):
+                    raise ImageError("image_changed")
+                path.unlink()
+            except (ImageError, OSError):
+                incomplete = True
+                _LOGGER.error("Managed photo migration incomplete. A public copy may remain in www/device_companion. Check permissions, file type and collisions, then restart")
+    if incomplete:
+        raise ImageError("public_image_migration_incomplete", 409)
+    return {p.name for p in live.iterdir() if is_managed_image(p.name)
+            and p.is_file() and not p.is_symlink() and p.stat().st_nlink == 1
+            and not (old / p.name).exists()}
+
+
+def _rewrite_images(entry, available):
+    data, options = deepcopy(dict(entry.data)), deepcopy(dict(entry.options))
+
+    def change(row, field):
+        value = private_url(row.get(field))
+        if private_name(value) in available:
+            row[field] = value
+
+    change(data, CONF_DEVICE_IMAGE)
+    for key in (CONF_CONSUMABLES_LIST, CONF_ACCESSORIES_LIST):
+        for item in safe_record_list(options.get(key)):
+            change(item, "image")
+    for receipt in safe_record_list(options.get(IMAGE_RECEIPTS)):
+        if isinstance(result := receipt.get("result"), dict):
+            change(result, "url")
+            change(result, "thumbnail_url")
+    return data, options
+
+
+async def async_prepare_images(hass):
+    live = Path(hass.config.path(f"{DOMAIN}_images"))
+    old = Path(hass.config.path("www", DOMAIN))
+    async with image_lock(hass):
+        available = await hass.async_add_executor_job(_migrate_files, old, live)
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            data, options = _rewrite_images(entry, available)
+            if data != entry.data or options != entry.options:
+                hass.config_entries.async_update_entry(entry, data=data, options=options)
+    return live

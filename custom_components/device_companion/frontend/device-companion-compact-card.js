@@ -1,11 +1,11 @@
 /** HomeAsset Companion: independent glance card, with the original detail card. */
-import "./device-companion-card.js?v=1.5.2";
-import { dcImageThumbnail, dcImageEditorSection } from "./device-companion-images.js";
+import "./device-companion-card.js?v=1.5.3";
+import { dcShowImage, dcImageThumbnail, dcImageEditorSection } from "./device-companion-images.js";
 
 const dcCompactEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const dcCompactNumber = (value) => value == null || String(value).trim() === "" || typeof value === "boolean" || !["number", "string"].includes(typeof value) || !Number.isFinite(Number(value)) ? null : Number(value);
 const dcCompactMoney = (value) => dcCompactNumber(value) === null ? "—" : `￥${Number(value).toLocaleString("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2})}`;
-const dcCompactImage = (value) => /^(?:https?:\/\/|\/local\/)/i.test(String(value || "")) ? encodeURI(String(value)) : "";
+const dcCompactImage = (value) => /^(?:https?:\/\/|\/api\/device_companion\/image\/|\/local\/)/i.test(String(value || "")) ? encodeURI(String(value)) : "";
 const dcCompactIcon = (value, fallback) => /^mdi:[a-z0-9-]+$/i.test(String(value || "")) ? value : fallback;
 const dcCompactModalLocks = new Set();
 let dcCompactScrollRestore = [];
@@ -229,7 +229,7 @@ class DeviceCompanionCompactCard extends HTMLElement {
     const icon = root.querySelector(".icon");
     icon.innerHTML = `<ha-icon icon="${dcCompactEscape(view.icon)}"></ha-icon>`;
     if (view.image) {
-      const img = document.createElement("img"); img.alt = ""; img.src = view.image;
+      const img = document.createElement("img"); img.alt = ""; dcShowImage(img, view.image, this._hass);
       img.addEventListener("error", () => img.remove()); icon.appendChild(img);
       img.style.position = "absolute"; icon.style.position = "relative";
     }

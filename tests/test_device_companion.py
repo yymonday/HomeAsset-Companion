@@ -1073,10 +1073,10 @@ async def test_upload_accepts_signed_png_and_writes_random_file(
     assert response.status == 200
     result = await response.json()
     assert result["success"] is True
-    assert result["url"].startswith("/local/device_companion/dc_img_")
+    assert result["url"].startswith("/api/device_companion/image/dc_img_")
     assert result["url"].endswith("_display.webp")
     filename = result["url"].rsplit("/", maxsplit=1)[-1]
-    uploaded = Path(hass.config.path("www", DOMAIN)) / filename
+    uploaded = Path(hass.config.path("device_companion_images")) / filename
     assert Image.open(uploaded).format == "WEBP"
     assert Image.open(uploaded).size == (32, 24)
     assert (uploaded.parent / result["thumbnail_url"].rsplit("/", 1)[-1]).is_file()

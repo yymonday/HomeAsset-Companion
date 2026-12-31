@@ -11,7 +11,7 @@ import re
 from .archive import ArchiveError, Snapshot
 from .const import DOMAIN
 from .helpers import infer_kind, safe_record_list, unique_children
-from .images import is_managed_image
+from .images import is_managed_image, private_name
 
 _PREFIX = f"/local/{DOMAIN}/"
 _KINDS = {"asset": "设备", "service": "订阅", "memorial": "纪念珍藏", "event": "纪念事件"}
@@ -54,6 +54,8 @@ def image_links(record):
 
 def managed_name(link):
     value = link.strip().split("?", 1)[0].split("#", 1)[0] if isinstance(link, str) else ""
+    if name := private_name(value):
+        return name
     name = value.removeprefix(_PREFIX)
     return name if value.startswith(_PREFIX) and is_managed_image(name) else None
 

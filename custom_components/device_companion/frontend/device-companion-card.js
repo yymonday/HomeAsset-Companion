@@ -1,8 +1,8 @@
-import { dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
-import "./device-companion-maintenance.js?v=1.5.2";
+import { dcShowImage, dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
+import "./device-companion-maintenance.js?v=1.5.3";
 
 /**
- * HomeAsset Companion Detail Card v1.5.2
+ * HomeAsset Companion Detail Card v1.5.3
  * Compatible with legacy V153 entities and the V2 lifecycle schema.
  */
 
@@ -70,7 +70,7 @@ const dcDailyCostRows = (attrs) => {
   </li>`).join("")}</ol>`;
 };
 const dcSafeIcon = (value) => /^mdi:[a-z0-9-]+$/i.test(String(value || "")) ? String(value) : "mdi:information-outline";
-const dcSafeImageUrl = (value) => { const raw = String(value || "").trim(); return raw.startsWith("/local/") || raw.startsWith("http://") || raw.startsWith("https://") ? encodeURI(raw) : ""; };
+const dcSafeImageUrl = (value) => { const raw = String(value || "").trim(); return raw.startsWith("/api/device_companion/image/") || raw.startsWith("/local/") || raw.startsWith("http://") || raw.startsWith("https://") ? encodeURI(raw) : ""; };
 const dcBillLabels = { initial: "首次付款", renewal: "续订付款", upgrade: "升级差价", extra_quota: "额外额度", other: "其他支出", refund: "退款", correction: "账单更正", reversal: "撤销调整" };
 const dcPaymentDate = (type, value) => type === "correction" ? { corrected_paid_at: value } : { paid_at: value };
 const dcPerkCanRenew = (perk, attrs) => {
@@ -1546,7 +1546,7 @@ class DeviceCompanionCard extends HTMLElement {
         });
         iconBox.appendChild(image);
       }
-      if (image.src !== new URL(imageUrl, window.location.origin).href) image.src = imageUrl;
+      dcShowImage(image, imageUrl, this._hass);
       image.style.display = "block";
       fallbackIcon.style.display = "none";
     } else {
@@ -1731,7 +1731,7 @@ class DeviceCompanionCard extends HTMLElement {
         const percent = readable ? Math.max(0, Math.min(100, Number(cons.percent))) : null;
         const image = dcImageThumbnail(dcSafeImageUrl(cons.image || ""));
         const iconHtml = image
-          ? `<div class="consumable-icon-box"><img src="${dcEscape(image)}"/><ha-icon icon="mdi:filter-outline" style="display:none;"></ha-icon></div>`
+          ? `<div class="consumable-icon-box"><img/><ha-icon icon="mdi:filter-outline" style="display:none;"></ha-icon></div>`
           : `<div class="consumable-icon-box"><ha-icon icon="mdi:filter-outline"></ha-icon></div>`;
         const missing = !readable && (cons.is_smart || cons.tracking_available === false);
         const remainText = missing ? "暂无读数" : (cons.is_smart ? `${percent ?? "-"}%` : `剩 ${dcEscape(cons.remain || "-")}`);
@@ -1748,6 +1748,7 @@ class DeviceCompanionCard extends HTMLElement {
         }
         consumablesContainer.appendChild(section);
         const imageElement = section.querySelector(".consumable-icon-box img");
+        if (imageElement) dcShowImage(imageElement, image, this._hass);
         if (imageElement) imageElement.addEventListener("error", () => {
           imageElement.style.display = "none";
           imageElement.nextElementSibling.style.display = "block";
@@ -1776,7 +1777,7 @@ class DeviceCompanionCard extends HTMLElement {
         const defaultIcon = isService ? "mdi:gift" : isMemorial ? "mdi:ring" : "mdi:puzzle-outline";
         const image = dcImageThumbnail(dcSafeImageUrl(acc.image || ""));
         const iconHtml = image
-          ? `<img class="acc-actual-img" src="${dcEscape(image)}"><ha-icon class="acc-fallback-icon" icon="${defaultIcon}" style="display:none;"></ha-icon>`
+          ? `<img class="acc-actual-img"><ha-icon class="acc-fallback-icon" icon="${defaultIcon}" style="display:none;"></ha-icon>`
           : `<ha-icon class="acc-fallback-icon" icon="${defaultIcon}"></ha-icon>`;
         let priceHtml;
         let metaHtml;
@@ -1799,6 +1800,7 @@ class DeviceCompanionCard extends HTMLElement {
         accessoriesContainer.appendChild(div);
         div.querySelector("[data-perk-renew]")?.addEventListener("click", () => this._openPerk(acc.id));
         const imageElement = div.querySelector("img.acc-actual-img");
+        if (imageElement) dcShowImage(imageElement, image, this._hass);
         if (imageElement) imageElement.addEventListener("error", () => {
           imageElement.style.display = "none";
           imageElement.nextElementSibling.style.display = "block";
@@ -1865,6 +1867,6 @@ if (!window.customCards.some((card) => card.type === "device-companion-card")) {
     type: "device-companion-card",
     name: "HomeAsset Companion 详情卡",
     preview: true,
-    description: "v1.5.2 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
+    description: "v1.5.3 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
   });
 }

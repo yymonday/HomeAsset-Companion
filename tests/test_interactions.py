@@ -1106,3 +1106,26 @@ def test_english_fallback_matches_chinese_keys_and_placeholders():
 
     compare(json.loads((folder / "en.json").read_text()),
             json.loads((folder / "zh-Hans.json").read_text()))
+
+
+async def test_memorial_unset_select_clear_and_resave(hass, enable_custom_integrations):
+    flow = await hass.config_entries.flow.async_init("device_companion", context={"source": "user"})
+    configure = hass.config_entries.flow.async_configure
+    flow = await configure(flow["flow_id"], {"category": "纪念珍藏"})
+    fields = {"device_name": "Synthetic", "purchase_date": "2026-01-01", "total_price": 1}
+    entry = (await configure(flow["flow_id"], fields))["result"]
+    await hass.async_block_till_done()
+    key = "linked_price_entity"
+    for i, value in enumerate([None, "sensor.synthetic_price", None, None]):
+        flow = await options_step(hass, entry, "edit_basic")
+        marker = next(k for k in flow["data_schema"].schema if k == key)
+        assert marker.default is vol.UNDEFINED
+        assert marker.description.get("suggested_value") == entry.options.get(key)
+        submitted = {**fields, "device_name": f"Test {i}"}
+        if value:
+            submitted[key] = value
+        result = await hass.config_entries.options.async_configure(flow["flow_id"], submitted)
+        await hass.async_block_till_done()
+        assert result["reason"] == "settings_saved"
+        assert entry.options.get(key) == value
+        assert entry.data["device_name"] == submitted["device_name"]

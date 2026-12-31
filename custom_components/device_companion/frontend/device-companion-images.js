@@ -1,7 +1,31 @@
 /** Shared record-level image management; legacy card overrides remain explicit. */
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-const safeImage = value => /^(\/local\/|https?:\/\/)/.test(String(value || "").trim()) ? String(value).trim() : "";
-export const dcImageThumbnail = value => safeImage(value).replace(/(\/local\/device_companion\/dc_img_[0-9a-f]{32})_display\.webp(?=$|[?#])/, "$1_thumb.webp");
+const safeImage = value => /^(\/api\/device_companion\/image\/|\/local\/|https?:\/\/)/.test(String(value || "").trim()) ? String(value).trim() : "";
+export const dcImageThumbnail = value => safeImage(value).replace(/((?:\/local\/device_companion|\/api\/device_companion\/image)\/dc_img_[0-9a-f]{32})_display\.webp(?=$|[?#])/, "$1_thumb.webp");
+// Sign only our own exact paths. Never put a signature in state or configuration.
+const pendingImages = new WeakMap();
+export async function dcShowImage(img, value, hass) {
+  const request = {};
+  pendingImages.set(img, request);
+  const match = /^(?:\/local\/device_companion|\/api\/device_companion\/image)\/(dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:webp|png|jpg))(?:[?#].*)?$/.exec(value);
+  if (!match) {
+    if (!value || value.startsWith("/api/")) img.removeAttribute("src");
+    else if (img.getAttribute("src") !== value) img.src = value;
+    return;
+  }
+  const path = "/api/device_companion/image/" + match[1];
+  img.removeAttribute("src");
+  try {
+    const result = await hass.callWS({type:"auth/sign_path", path, expires:60});
+    if (pendingImages.get(img) !== request) return;
+    if (!result.path.startsWith(path + "?authSig=")) throw new Error();
+    img.referrerPolicy = "no-referrer";
+    img.src = result.path;
+  } catch {
+    if (pendingImages.get(img) === request) img.dispatchEvent(new Event("error"));
+  }
+}
+
 let requestSequence = 0;
 function imageRequestId() {
   const crypto = globalThis.crypto;
@@ -206,7 +230,8 @@ class DeviceCompanionImageDialog extends HTMLElement {
     const n = this.nodes, pending = this.model.pending, current = this.targets?.find(item => item.key === n.target.value);
     const image = pending?.operation === "remove" ? "" : this.blob || (pending?.operation === "set_url" ? this.legacyImage : safeImage(current?.image));
     n.preview.hidden = !image; n.placeholder.hidden = !!image;
-    if (image) { n.preview.src = image; n.preview.alt = pending ? "尚未保存的图片预览" : "当前图片"; } else n.preview.removeAttribute("src");
+    dcShowImage(n.preview, image, this._hass);
+    if (image) { n.preview.alt = pending ? "尚未保存的图片预览" : "当前图片"; } else n.preview.removeAttribute("src");
     n.preview.onerror = () => { n.preview.hidden = true; n.placeholder.hidden = false; this.message("图片预览无法读取。可重新选图；如已选图，请确认格式后再保存。",true); };
     n.target.disabled = !!pending || this.busy || !current;
     n.choose.disabled = this.busy || !current;
@@ -259,7 +284,8 @@ class DeviceCompanionImageDialog extends HTMLElement {
     this.render(); this.cleanupMessage("正在核对引用…");
     try {
       const result = await dcImageRequest(this._hass,"/api/device_companion/images/cleanup"); this.inventory = result;
-      this.nodes.candidates.innerHTML = result.candidates.slice(0,100).map(item => `<label class="candidate"><input type="checkbox" value="${escape(item.name)}" ${result.can_clean ? "" : "disabled"}><img src="${escape(dcImageThumbnail(item.url))}" alt=""><span>${escape(item.name)} · ${Math.ceil(item.bytes / 1024)} KB</span></label>`).join("");
+      this.nodes.candidates.innerHTML = result.candidates.slice(0,100).map(item => `<label class="candidate"><input type="checkbox" value="${escape(item.name)}" ${result.can_clean ? "" : "disabled"}><img data-image="${escape(dcImageThumbnail(item.url))}" alt=""><span>${escape(item.name)} · ${Math.ceil(item.bytes / 1024)} KB</span></label>`).join("");
+      for (const img of this.nodes.candidates.querySelectorAll("img")) dcShowImage(img, img.dataset.image, this._hass);
       this.nodes.candidates.onchange = () => this.cleanupControls();
       this.nodes.confirm.checked = false;
       this.nodes.confirmation.hidden = this.nodes.quarantine.hidden = !result.candidates.length || !result.can_clean;
