@@ -1,7 +1,11 @@
 # HomeAsset Companion 项目交接
 
-> 上一版本为 [v1.5.1](docs/RELEASE_v1.5.1.md)。实机验收基于 [1.5.1b16](docs/TEST_HA_b16.md)，使用 HA Core 2026.12.2 和临时记录。
+> 历史版本 [v1.5.1](docs/RELEASE_v1.5.1.md)。实机验收基于 [1.5.1b16](docs/TEST_HA_b16.md)，使用 HA Core 2026.12.2 和临时记录。
 > 远端仓库：<https://github.com/yymonday/HomeAsset-Companion>
+
+## 1.5.3 · 托管图片与珍藏配置（2026-12-31）
+
+托管图片移至 HA 配置目录下的 `device_companion_images`，通过认证接口读取。清理仅核对本集成记录。纪念珍藏可以不绑定参考价格实体，也可清空后保存。升级前请备份，升级后重启并更新卡片资源参数为 `?v=1.5.3`。
 
 ## 1.5.2 · 配置页面英文回退（2026-12-29）
 
@@ -9,7 +13,7 @@
 
 ## 项目简介
 
-`device_companion` 是一个 Home Assistant 自定义集成，用 Config Entry 保存设备、家电、虚拟订阅、纪念珍藏和纪念事件。它通过传感器展示陪伴天数、历史投入、当前月度运行成本、耗材和附属项目状态，并通过日历提供周年和到期提醒。集成不连接外部云服务；图片管理使用本地认证 HTTP，文件保存到 HA 的 `www/device_companion/`。
+`device_companion` 是一个 Home Assistant 自定义集成，用 Config Entry 保存设备、家电、虚拟订阅、纪念珍藏和纪念事件。它通过传感器展示陪伴天数、历史投入、当前月度运行成本、耗材和附属项目状态，并通过日历提供周年和到期提醒。集成不连接外部云服务；图片管理使用本地认证 HTTP，文件保存到 HA 的 `device_companion_images/`。
 
 ## 当前版本与功能完成度
 
@@ -301,7 +305,7 @@ Config Flow / Options Flow
        ├─ calendar.py → 周年和到期事件
        └─ 集成服务/智能耗材监听 → async_update_entry(options) → entry reload
 
-认证上传 → www/device_companion/ → /local/device_companion/... → data/options 保存 URL
+认证上传 → device_companion_images/ → /api/device_companion/image/... → data/options 保存 URL
 ```
 
 ## 关键实现与持久化

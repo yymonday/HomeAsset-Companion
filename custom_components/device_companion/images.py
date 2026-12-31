@@ -177,9 +177,12 @@ def _target(entry, target: str):
 
 
 def _safe_url(value):
-    if not isinstance(value, str) or len(value) > 1024 or not (value.strip().startswith(("/local/", "https://", "http://")) or private_name(value.strip())):
+    if not isinstance(value, str) or len(value) > 1024:
         raise ImageError("invalid_image_url")
-    return private_url(value.strip())
+    value = private_url(value.strip())
+    if not (value.startswith(("/local/", "https://", "http://")) or private_name(value)):
+        raise ImageError("invalid_image_url")
+    return value
 
 
 def _revision(value):
@@ -379,7 +382,7 @@ def _inventory(directory):
     _guard(directory)
     groups = {}
     for path in directory.iterdir():
-        if path.is_symlink() or not path.is_file() or not is_managed_image(path.name):
+        if not is_managed_image(path.name) or path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
             continue
         stem = path.name.split("_display.")[0].split("_thumb.")[0] if "_display." in path.name or "_thumb." in path.name else path.name
         stat = path.stat()
@@ -401,7 +404,7 @@ def _move_files(source, destination, filenames):
     if any(path.is_symlink() for path in (source, *source.parents, destination, *destination.parents)):
         raise ImageError("unsafe_path", 409)
     for name in filenames:
-        if not _MANAGED.fullmatch(name) or (source / name).is_symlink() or not (source / name).is_file() or (destination / name).is_symlink() or (destination / name).exists():
+        if not _MANAGED.fullmatch(name) or (source / name).is_symlink() or not (source / name).is_file() or (source / name).stat().st_nlink != 1 or (destination / name).is_symlink() or (destination / name).exists():
             raise ImageError("image_in_use_or_changed", 409)
     destination.mkdir(mode=0o700, parents=True, exist_ok=True)
     moved = []
@@ -565,10 +568,10 @@ def _read_private(directory, name, links=1):
         with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder), "rb") as stream:
             if not os.path.samestat(info, os.fstat(stream.fileno())):
                 raise ImageError("image_changed", 409)
-            raw = stream.read(MAX_UPLOAD_BYTES * 2 + 1)
+            raw = stream.read(MAX_UPLOAD_BYTES + 1)
     finally:
         os.close(folder)
-    if len(raw) > MAX_UPLOAD_BYTES * 2:
+    if len(raw) > MAX_UPLOAD_BYTES:
         raise ImageError("file_too_large", 413)
     suffix = Path(name).suffix
     if not ((suffix == ".webp" and raw.startswith(b"RIFF") and raw[8:12] == b"WEBP")
@@ -612,13 +615,16 @@ def _migrate_files(old, live):
                 if target.is_symlink():
                     raise ImageError("unsafe_path")
                 resume = target.exists()
-                _, before = _read_private(old, path.name, 2 if resume else 1)
+                raw, before = _read_private(old, path.name, 2 if resume else 1)
+                # A matching name and a short header alone do not establish an image.
+                with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as check:
+                    check.verify()
                 if not resume:
                     os.link(path, target, follow_symlinks=False)
                 if not all(os.path.samestat(before, item.lstat()) for item in (target, path)):
                     raise ImageError("image_changed")
                 path.unlink()
-            except (ImageError, OSError):
+            except (ImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                 incomplete = True
                 _LOGGER.error("Managed photo migration incomplete. A public copy may remain in www/device_companion. Check permissions, file type and collisions, then restart")
     if incomplete:

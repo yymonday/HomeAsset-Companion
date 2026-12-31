@@ -45,6 +45,8 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
     result = await response.json()
     await hass.async_block_till_done()
     path = result["url"]
+    assert "authSig" not in json.dumps(result)
+    assert "authSig" not in json.dumps(hass.states.get(entity).as_dict(), default=str)
     assert path.startswith(PRIVATE) and path == entry.data["device_image"]
     assert (await client.get(path)).status == 401
     assert (await client.get(path.replace(PRIVATE, LEGACY))).status in (401, 404)
@@ -71,11 +73,11 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
                 for iteration in range(2):
                     if iteration:
                         await page.reload()
-                    await page.evaluate(JS, [hass_access_token, path, iteration])
+                    await page.evaluate(JS, [hass_access_token, path])
                     await page.wait_for_function("window.loaded === 2", timeout=10000)
                     assert "authSig" not in await page.evaluate("localStorage.fixture")
                     if not iteration:
-                        await page.wait_for_timeout(2200)
+                        await page.wait_for_timeout(61500)
                         assert await page.evaluate("fetch(window.oldUrl).then(r => r.status)") == 401
             finally:
                 await browser.close()
@@ -83,7 +85,7 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
     assert "authSig" not in json.dumps([dict(entry.data), dict(entry.options), report], default=str)
 
 
-JS = """async ([token, path, iteration]) => {
+JS = """async ([token, path]) => {
   await import('/device_companion/device-companion-compact-card.js');
   const ws = new WebSocket('ws://' + location.host + '/api/websocket');
   const pending = new Map();
@@ -104,7 +106,7 @@ JS = """async ([token, path, iteration]) => {
     callWS:msg => new Promise(resolve => {
       if (msg.type !== 'auth/sign_path' || msg.expires !== 60) throw Error('sign_path');
       pending.set(++id, resolve);
-      ws.send(JSON.stringify({...msg, id, expires:iteration ? 60 : 1}));
+      ws.send(JSON.stringify({...msg, id}));
     })};
   for (const tag of ['device-companion-compact-card','device-companion-card']) {
     const card = document.createElement(tag);

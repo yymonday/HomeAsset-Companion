@@ -5,7 +5,10 @@ export const dcImageThumbnail = value => safeImage(value).replace(/((?:\/local\/
 // Sign only our own exact paths. Never put a signature in state or configuration.
 const pendingImages = new WeakMap();
 export async function dcShowImage(img, value, hass) {
-  const request = {};
+  const previous = pendingImages.get(img);
+  if (previous?.value === value && previous?.session === hass?.connection &&
+      previous?.user === hass?.user?.id && img.complete && img.naturalWidth && img.hasAttribute("src")) return;
+  const request = {value, session:hass?.connection, user:hass?.user?.id};
   pendingImages.set(img, request);
   const match = /^(?:\/local\/device_companion|\/api\/device_companion\/image)\/(dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:webp|png|jpg))(?:[?#].*)?$/.exec(value);
   if (!match) {
@@ -176,11 +179,11 @@ class DeviceCompanionImageDialog extends HTMLElement {
         <p class="override" id="override" hidden>此卡片使用了旧的专属图片。这里修改物品默认图，不会覆盖专属图；要统一显示，请在卡片编辑器中选择“改用物品默认图”。</p>
         <div class="preview"><img id="preview" alt="当前图片" hidden><ha-icon id="placeholder" icon="mdi:image-outline"></ha-icon></div>
         <div class="actions"><input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="choose" type="button" disabled>选择图片</button><button id="remove" type="button" disabled>移除图片</button><button id="adopt" type="button" hidden>使用此卡片旧图</button></div>
-        <p class="muted">PNG、JPEG、WebP，最大 5 MB。保存时自动缩图、校正方向并去除图片元数据。图片位于 HA 静态目录，不适合隐私照片。</p>
+        <p class="muted">PNG、JPEG、WebP，最大 5 MB。保存时自动缩图、校正方向并去除图片元数据。托管图片仅供 HA 登录用户或持有效临时链接的人访问，请勿转发。</p>
         <div class="actions"><button id="save" class="primary" type="button" hidden>确认保存</button><button id="cancel" type="button" hidden>取消草稿</button><button id="reload" type="button" hidden>重新加载</button><button id="discard" type="button" hidden>放弃草稿并关闭</button></div>
         <p id="status" class="status" role="status" aria-live="polite"></p>
         <details id="cleanup" hidden><summary>闲置图片与恢复</summary><p class="muted">只核对本插件生成且超过 24 小时的图片。不会自动删除。移到私有暂存区后可以恢复。</p><p id="cleanup-blocked" class="muted" role="status" hidden></p><button id="scan" type="button">核对图片引用</button><p id="cleanup-status" role="status" class="status" aria-live="polite"></p><div id="candidates"></div>
-          <label class="check" id="confirmation" hidden><input id="confirm" type="checkbox"><span>我已核对动态模板、外部及未保存卡片，没有使用选中的图片。确认移到暂存区，不永久删除。</span></label><button id="quarantine" type="button" hidden disabled>将所选图片移到暂存区</button><div id="trash" class="trash"></div>
+          <label class="check" id="confirmation" hidden><input id="confirm" type="checkbox"><span>我已核对仪表盘、动态模板、其他集成、外部及未保存卡片，没有使用选中的图片。确认移到暂存区，不永久删除。</span></label><button id="quarantine" type="button" hidden disabled>将所选图片移到暂存区</button><div id="trash" class="trash"></div>
         </details>
       </div></dialog>`;
     this.nodes = Object.fromEntries([...this.shadowRoot.querySelectorAll("[id]")].map(node => [node.id,node]));

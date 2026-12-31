@@ -2,16 +2,20 @@
 
 HomeAsset Companion 是一个 Home Assistant 自定义集成，用于记录家庭设备、家电、订阅服务、耗材、配件与纪念物品的生命周期。
 
-> 正式发布版本：**v1.5.2 英文回退修复**
+> 正式发布版本：**v1.5.3 托管图片与珍藏配置**
 > HACS 最低 Home Assistant 版本：**2026.6.0**
 
 [安装](#安装) · [添加前端卡片](#添加前端卡片资源) · [从旧版升级](#从旧版升级) · [服务动作](#服务动作) · [报告问题](https://github.com/yymonday/HomeAsset-Companion/issues)
 
 **HACS 安装**　当前请使用 [HACS 自定义仓库](https://my.home-assistant.io/redirect/hacs_repository/?owner=yymonday&repository=HomeAsset-Companion&category=integration)，选择 Integration。所有卡片随集成一起安装。发布版见 [GitHub Releases](https://github.com/yymonday/HomeAsset-Companion/releases/latest)。更新前请先备份，并按实际安装版本配置卡片资源。
 
+### 1.5.3 · 托管图片与珍藏配置（2026-12-31）
+
+托管图片移至 HA 配置目录下的 `device_companion_images`，通过认证接口读取。清理仅核对本集成记录。纪念珍藏可以不绑定参考价格实体，也可清空后保存。升级前请备份，升级后重启并更新卡片资源参数为 `?v=1.5.3`。
+
 ### 1.5.2 · 配置页面英文回退（2026-12-29）
 
-当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.2` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
+当界面语言没有对应翻译时，Home Assistant 可从 `translations/en.json` 加载英文标题、字段、菜单和错误提示。简体中文保持不变。升级后重启 Home Assistant，无需重新添加记录。已注册卡片的用户请将资源参数更新为 `?v=1.5.3` 并刷新。本次未翻译卡片及代码动态生成的中文内容。
 
 ### 1.5.1 · 记录设置和资产筛选
 
@@ -214,7 +218,7 @@ v1.5.0 增加独立小卡、分场景管理、图片管理和闲置日均节点�
 - 图片支持固定目标、预览后确认保存、失败保留草稿重试，大小卡共享物品默认图；后台完整解码、校正方向、去元数据并生成缩略图。管理员可手动核对疑似无引用图片，确认后仅移入可恢复暂存，不永久删除、不自动清空。
 - 主体设备转闲置记录日期和当时日均，之后历史日均继续计算；恢复使用追加节点。原详情「日均详情」按需展开，旧金额不回算，未知历史不猜补；不新增主力/备用角色、分类目录或第二套日均。
 
-如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.2`，类型选 **JavaScript Module**，并使用以下配置。
+如需小卡，请注册 `/device_companion/device-companion-compact-card.js?v=1.5.3`，类型选 **JavaScript Module**，并使用以下配置。
 
 ```yaml
 type: custom:device-companion-compact-card
@@ -326,7 +330,7 @@ custom_components/device_companion
 
 服务 `device_companion.renew_service_perk` 使用主服务 `entity_id` 和稳定的 `perk_id`；默认同步，独立模式设 `follow_main_renewal: false` 并提供 `start_date` 与 `expiration_date`。独立到期日必须晚于起始日和今天，起始日不能早于首次生效日；可提供稳定的 `request_id` 防止重试重复登记。
 
-升级 v1.5.2 后，现有前端资源的缓存参数均更新为 `?v=1.5.2`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
+升级 v1.5.3 后，现有前端资源的缓存参数均更新为 `?v=1.5.3`，再刷新页面；使用新小卡时再注册对应资源。此前装过 `1.4.1b2` 也需要更新代码并重启，不能只改资源版本参数。
 
 ## 添加前端卡片资源
 
@@ -335,9 +339,9 @@ custom_components/device_companion
 前往 **设置 → 仪表盘 → 右上角菜单 → 资源**。下列地址适用于 1.5.1。三条资源使用与集成一致的版本参数。
 
 ```text
-/device_companion/device-companion-card.js?v=1.5.2
-/device_companion/device-companion-summary.js?v=1.5.2
-/device_companion/device-companion-compact-card.js?v=1.5.2
+/device_companion/device-companion-card.js?v=1.5.3
+/device_companion/device-companion-summary.js?v=1.5.3
+/device_companion/device-companion-compact-card.js?v=1.5.3
 ```
 
 资源类型均选择 **JavaScript Module**。
@@ -473,18 +477,20 @@ exclude_entities: []
 - 图片保存到物品，未设置专属覆盖的大小卡片共享。旧卡片 `image` 配置继续优先显示；在编辑器点「改用物品默认图」后，还需要保存 HA 卡片配置。也可显式将此卡片旧图设为物品默认图。
 - 「移除图片」需再次确认，恢复默认图标，只清除绑定，不删除原文件。图片仍是可选项，不影响物品录入、金额、日期、配件 ID 或显示开关。
 - 限制为 PNG/JPEG/WebP、5 MB、3200 万像素以内的静态图。保存时完整解码、方向校正并去除元数据，生成最长边 1280px 展示图和 256px 缩略图；旧图片文件不重编码。
-- 管理员可展开「闲置图片与恢复」手动核对。超过 24 小时且未发现配置/仪表盘引用的图片只是疑似闲置；动态模板、其他集成、外部及未保存卡片仍须自己核对。选图并勾选确认后，仅移到私有暂存区，可在同处恢复，不永久删除、不自动清空。
+- 管理员可展开「闲置图片与恢复」手动核对。超过 24 小时且未发现本集成记录引用的图片只是疑似闲置；仪表盘、动态模板、其他集成、外部及未保存卡片仍须自己核对。选图并勾选确认后，仅移到私有暂存区，可在同处恢复，不永久删除、不自动清空。
 - 图片保存会触发本集成实体重载；只显示已完成的结果。网络超时后优先保留原草稿重试；其他操作已更新图片时会拒绝旧草稿覆盖，请取消草稿后重新加载。
 
-卡片编辑器上传的图片保存在：
+### 从旧版迁移图片
 
-```text
-/config/www/device_companion/
-```
+先做 HA 完整备份和本集成 ZIP 备份，保留原版安装包。旧版原生 ZIP 格式仍可只读预检，旧路径和新路径均按同一文件名识别。升级后因记录路径变化可能显示记录差异。预检不会恢复文件。
 
-并通过 `/local/device_companion/` 访问。该路径属于静态资源，**不建议上传包含敏感个人信息的私密照片**。
+集成启动时逐个迁移 `www/device_companion/` 内符合托管命名及图片签名的文件，包括未绑定图片。私有目录与原目录须支持同卷硬链接。每个文件先建立私有名称，核对同一文件后移除原公开名称。中断后可重启继续。遇到冲突、异常链接或权限错误，迁移停止并报错，**旧公开地址可能仍能访问**。先限制外网访问，备份两目录并核对同名文件，解决问题后重启。不要直接删除或覆盖冲突文件。已被缓存或另存的副本无法撤回。
 
-暂存目录为 `/config/.storage/device_companion_image_trash/`，恢复清单由 HA Store `device_companion.image_trash` 保存。暂存不释放磁盘空间；永久清理不在本轮范围。备份和回退时要同时保留 `www/device_companion/`、暂存目录、Store 清单和 Config Entries；回退旧版本前先在新版本恢复暂存图片，勿手动删除清单。内部图片 JS 会由卡片自动导入且不使用长期静态缓存，无需另加一种 Lovelace 卡片资源。
+新目录为 `/config/device_companion_images/`。记录只保存稳定路径，卡片通过 HA 请求 60 秒签名。知道临时地址的人在有效期内也能查看，请勿分享。任一已登录 HA 用户均可凭托管路径读取图片。旧卡片中的托管相对路径由新版卡片转换，不改仪表盘配置。手工路径、外部网址和自行复制的图片不受保护。旧版静态图片直链需替换。
+
+回退前另存当前完整备份，保留私有目录、暂存目录、清单和记录。仅在隔离且禁止外部访问的环境中恢复升级前完整快照验证。只降级代码不能让旧版读取私有图片，恢复旧版快照还会恢复旧静态入口，不要将私有目录映射到 www。
+
+暂存目录为 `/config/.storage/device_companion_image_trash/`，恢复清单由 HA Store `device_companion.image_trash` 保存。暂存不释放磁盘空间；永久清理不在本轮范围。备份和回退时要同时保留 `device_companion_images/`、暂存目录、Store 清单和 Config Entries；回退旧版本前先在新版本恢复暂存图片，勿手动删除清单。内部图片 JS 会由卡片自动导入且不使用长期静态缓存，无需另加一种 Lovelace 卡片资源。
 
 ### 旧手机闲置／备用时的日均（v1.5.0）
 

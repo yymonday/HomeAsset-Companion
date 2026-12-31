@@ -7,7 +7,7 @@ const source = fs.readFileSync(path.join(__dirname,'../custom_components/device_
 function runtime(extra={}) {
   const context=vm.createContext({HTMLElement:class{},customElements:{get:()=>true},FormData,crypto:require('node:crypto').webcrypto,
     AbortController,setTimeout,clearTimeout,TypeError,...extra});
-  vm.runInContext(source.replace(/^export /gm,'')+'\nthis.api={DcImageDraft,dcImageRequest,dcImageThumbnail,DeviceCompanionImageDialog};',context);
+  vm.runInContext(source.replace(/^export /gm,'')+'\nthis.api={DcImageDraft,dcImageRequest,dcImageThumbnail,dcShowImage,DeviceCompanionImageDialog};',context);
   return context.api;
 }
 const api=runtime();
@@ -176,4 +176,24 @@ test('the existing deadline also bounds an authenticated helper stuck refreshing
     assert.match(message,/网络中断或超时/);
     assert.equal(cleared,1);
   } finally {clearTimeout(deadline);}
+});
+
+test('only exact managed paths are signed and a late reply cannot replace a newer image', async()=>{
+  const {dcShowImage}=runtime({Event});
+  const calls=[];
+  const hass={callWS:message=>new Promise(resolve=>calls.push({message,resolve}))};
+  const img={removeAttribute(){this.src='';},getAttribute(){return this.src;},dispatchEvent(){throw Error('unexpected error');}};
+  const name='dc_img_'+'b'.repeat(32)+'_thumb.webp';
+  const first=dcShowImage(img,'/local/device_companion/'+name+'?v=1',hass);
+  const path='/api/device_companion/image/'+name;
+  assert.equal(calls[0].message.path,path);
+  assert.equal(calls[0].message.expires,60);
+  await dcShowImage(img,'/api/device_companion/image/../other',hass);
+  calls[0].resolve({path:path+'?authSig=synthetic'});
+  await first;
+  assert.equal(img.src,'');
+  assert.equal(calls.length,1);
+  await dcShowImage(img,'https://example.invalid/manual.png',hass);
+  assert.equal(img.src,'https://example.invalid/manual.png');
+  assert.equal(calls.length,1);
 });

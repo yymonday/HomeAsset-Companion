@@ -224,7 +224,11 @@ async def test_cleanup_only_reads_own_entries(image_env):
     yaml = Path(env.hass.config.path("dashboard.yaml")); yaml.write_text("image: " + image["url"])
     other = MockConfigEntry(domain="other_fixture", data={"image": image["url"]})
     other.add_to_hass(env.hass)
-    assert (await env.manager.async_preview())["candidates"]
+    from unittest.mock import patch
+    with patch.object(env.hass.config_entries, "async_entries", wraps=env.hass.config_entries.async_entries) as entries:
+        with patch.object(Path, "read_text", side_effect=AssertionError("unexpected config read")):
+            assert (await env.manager.async_preview())["candidates"]
+        entries.assert_called_once_with(DOMAIN)
     yaml.unlink()
     assert len((await env.manager.async_preview())["candidates"]) == 1
 
@@ -414,7 +418,7 @@ async def test_private_collision_and_links(image_env):
             _read_private(live, invalid)
 
 
-async def test_archive_before_after_migration_and_private_restore(image_env):
+async def test_archive_before_after_migration_and_private_restore(image_env, monkeypatch):
     from zipfile import ZipFile
     from custom_components.device_companion.archive_view import RecordArchiveView
     from custom_components.device_companion.archive import read_archive
@@ -456,14 +460,35 @@ async def test_archive_before_after_migration_and_private_restore(image_env):
         assert len(saved.content["records"]) == 2
         assert saved.content["image_trash"][batch]["files"] == [isolated]
         return saved, manifest
-    before, manifest = await export()
+    # The native ZIP codec and format are unchanged from 1.5.2.
+    from custom_components.device_companion import archive
+    with monkeypatch.context() as legacy:
+        legacy.setattr(archive, "INTEGRATION_VERSION", "1.5.2")
+        before, manifest = await export()
+        assert manifest["integration_version"] == "1.5.2"
     env.manager.directory = await async_prepare_images(env.hass)
     after, _ = await export()
     assert {k:v for k,v in before.files.items() if k != "records.json"} == {k:v for k,v in after.files.items() if k != "records.json"}
+    for old, new in zip(before.content["records"], after.content["records"], strict=True):
+        expected = json.loads(json.dumps(old).replace(LEGACY, PRIVATE))
+        expected["modified_at"] = new["modified_at"]
+        assert expected == new
     assert second.data["device_image"] == env.entry.data["device_image"] == PRIVATE + main
     assert env.entry.options["accessories_list"][0]["show_on_card"] is False
     assert env.entry.options["consumables_list"][0]["image"] == link
     _, report = await view.async_preflight(before, manifest)
     assert not report["missing_images"] and report["read_only"] and not report["image_conflicts"]
+    assert report["same_images"] == 5 and report["links_only"] == 1
     await env.manager.async_restore({"quarantine_id": batch})
     assert (env.manager.directory / isolated).is_file() and not (env.directory / isolated).exists()
+
+
+async def test_block_unverified_public_file_and_strip_managed_signature(image_env):
+    from custom_components.device_companion.images import _safe_url, async_prepare_images, PRIVATE
+    name = "dc_img_" + "f" * 32 + ".png"
+    assert _safe_url(PRIVATE + name + "?authSig=synthetic") == PRIVATE + name
+    file = image_env.directory / name
+    file.write_bytes(b"\x89PNG\r\n\x1a\nnot an image")
+    with pytest.raises(ImageError, match="public_image_migration_incomplete"):
+        await async_prepare_images(image_env.hass)
+    assert file.read_bytes().endswith(b"not an image")
