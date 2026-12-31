@@ -1,4 +1,5 @@
 """Disposable HA HTTP and Chromium acceptance. Only a generated in-memory test user."""
+import asyncio
 from datetime import timedelta
 from io import BytesIO
 import json
@@ -47,6 +48,8 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
     path = result["url"]
     assert "authSig" not in json.dumps(result)
     assert "authSig" not in json.dumps(hass.states.get(entity).as_dict(), default=str)
+    attrs = dict(hass.states.get(entity).attributes)
+    assert attrs["device_image"] == path and "entity_picture" not in attrs
     assert path.startswith(PRIVATE) and path == entry.data["device_image"]
     assert (await client.get(path)).status == 401
     assert (await client.get(path.replace(PRIVATE, LEGACY))).status in (401, 404)
@@ -67,15 +70,21 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
             try:
                 page = await browser.new_page()
                 await page.goto(str(client.make_url("/device_companion/device-companion-images.js")))
-                old = path.replace(PRIVATE, LEGACY)
+                async def slow(route):
+                    await asyncio.sleep(0.65)
+                    await route.continue_()
+                await page.route("**/api/device_companion/image/**", slow)
                 await page.evaluate("cfg => localStorage.setItem('fixture', JSON.stringify(cfg))",
-                                    {"entity": entity, "image": old})
+                                    {"entity": entity})
                 for iteration in range(2):
                     if iteration:
                         await page.reload()
-                    await page.evaluate(JS, [hass_access_token, path])
+                    await page.evaluate(JS, [hass_access_token, attrs])
                     await page.wait_for_function("window.loaded === 2", timeout=10000)
+                    assert await page.evaluate("window.requests") == 2
                     assert "authSig" not in await page.evaluate("localStorage.fixture")
+                    if iteration:
+                        await page.evaluate(FAILURE)
                     if not iteration:
                         await page.wait_for_timeout(61500)
                         assert await page.evaluate("fetch(window.oldUrl).then(r => r.status)") == 401
@@ -85,7 +94,7 @@ async def test_private_delivery(hass, hass_client_no_auth, hass_access_token,
     assert "authSig" not in json.dumps([dict(entry.data), dict(entry.options), report], default=str)
 
 
-JS = """async ([token, path]) => {
+JS = """async ([token, attrs]) => {
   await import('/device_companion/device-companion-compact-card.js');
   const ws = new WebSocket('ws://' + location.host + '/api/websocket');
   const pending = new Map();
@@ -102,9 +111,12 @@ JS = """async ([token, path]) => {
   });
   window.loaded = 0;
   const cfg = JSON.parse(localStorage.fixture);
-  const hass = {states:{[cfg.entity]:{state:'1',attributes:{entity_picture:path,kind:'asset'}}},
+  window.requests = 0;
+  const cards = [];
+  const hass = {connection:ws,user:{id:'fixture'},states:{[cfg.entity]:{state:'1',attributes:attrs}},
     callWS:msg => new Promise(resolve => {
       if (msg.type !== 'auth/sign_path' || msg.expires !== 60) throw Error('sign_path');
+      window.requests++;
       pending.set(++id, resolve);
       ws.send(JSON.stringify({...msg, id}));
     })};
@@ -112,6 +124,7 @@ JS = """async ([token, path]) => {
     const card = document.createElement(tag);
     document.body.append(card);
     card.setConfig(tag.includes('compact') ? cfg : {entity:cfg.entity});
+    cards.push(card);
     card.hass = hass;
     const img = card.shadowRoot.querySelector('img');
     img.onload = () => {
@@ -121,4 +134,29 @@ JS = """async ([token, path]) => {
       }
     };
   }
+  for (let i=0; i<45; i++) {
+    await new Promise(resolve=>setTimeout(resolve,20));
+    for (const card of cards) card.hass = {...hass,states:{...hass.states,'sensor.unrelated':{state:String(i)}}};
+  }
+  if (window.requests !== 2) throw Error("restarted image request");
+  window.cards = cards;
+  window.fixtureHass = hass;
+}"""
+
+
+FAILURE = """async () => {
+  const original = window.fixtureHass;
+  let attempts = 0;
+  const broken = {...original,connection:{},callWS:async () => {attempts++; throw Error('fixture');}};
+  for (let i=0; i<30; i++) {
+    for (const card of window.cards) card.hass = {...broken};
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  if (attempts !== 2) throw Error('repeated failure');
+  if (window.cards[1].shadowRoot.getElementById('device-icon').style.display === 'none')
+    throw Error('lost fallback');
+  for (const card of window.cards) card.hass = original;
+  await new Promise(resolve=>setTimeout(resolve,1800));
+  if (window.requests !== 4 || !window.cards.every(card=>card.shadowRoot.querySelector('img')?.naturalWidth === 23))
+    throw Error('reconnect failed');
 }"""

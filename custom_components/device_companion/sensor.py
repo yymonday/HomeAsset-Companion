@@ -20,6 +20,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.helpers.json import json_bytes
 
+from .images import private_name, private_url
 from .const import (
     CONF_ACCESSORIES_LIST,
     CONF_AUTO_RECORD_REPLACEMENT,
@@ -213,9 +214,15 @@ class DeviceCompanionSensor(SensorEntity):
         )
 
     @property
+    def _item_image(self) -> str:
+        value = self._entry.data.get(CONF_DEVICE_IMAGE)
+        return private_url(value.strip()) if isinstance(value, str) else ""
+
+    @property
     def entity_picture(self) -> str | None:
-        image = str(self._entry.data.get(CONF_DEVICE_IMAGE, "")).strip()
-        return image or None
+        """Native HA renders this URL without a signed path."""
+        image = self._item_image
+        return image if image.startswith(("/local/", "http://", "https://")) else None
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to linked entities and the local midnight boundary."""
@@ -920,6 +927,8 @@ class DeviceCompanionSensor(SensorEntity):
             attrs["warranty"] = warranty_state(options, today)
             attrs["main_repair_cost"] = main_repairs
             attrs.update(repairs.attributes())
+        if private_name(image := self._item_image):
+            attrs[CONF_DEVICE_IMAGE] = image
         attrs["badges"] = badges
         return actual_days, attrs
 

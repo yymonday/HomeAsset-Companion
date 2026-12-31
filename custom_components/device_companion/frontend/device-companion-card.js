@@ -1,8 +1,8 @@
 import { dcShowImage, dcImageThumbnail, dcOpenImageManager, dcImageEditorSection } from "./device-companion-images.js";
-import "./device-companion-maintenance.js?v=1.5.3";
+import "./device-companion-maintenance.js?v=1.5.4";
 
 /**
- * HomeAsset Companion Detail Card v1.5.3
+ * HomeAsset Companion Detail Card v1.5.4
  * Compatible with legacy V153 entities and the V2 lifecycle schema.
  */
 
@@ -1534,7 +1534,11 @@ class DeviceCompanionCard extends HTMLElement {
     }
 
     const iconBox = shadow.getElementById("icon-box");
-    const imageUrl = dcImageThumbnail(dcSafeImageUrl(this.config.image || attrs.entity_picture || ""));
+    const imageUrl = dcImageThumbnail(dcSafeImageUrl(this.config.image || attrs.device_image || attrs.entity_picture || ""));
+    const sessionChanged = this._photoConnection !== this._hass.connection ||
+      this._photoUser !== this._hass.user?.id;
+    this._photoConnection = this._hass.connection;
+    this._photoUser = this._hass.user?.id;
     let image = iconBox.querySelector("img.device-photo");
     if (imageUrl) {
       if (!image) {
@@ -1546,9 +1550,12 @@ class DeviceCompanionCard extends HTMLElement {
         });
         iconBox.appendChild(image);
       }
-      dcShowImage(image, imageUrl, this._hass);
-      image.style.display = "block";
-      fallbackIcon.style.display = "none";
+      if (sessionChanged || image.dataset.source !== imageUrl) {
+        image.dataset.source = imageUrl;
+        image.style.display = "block";
+        fallbackIcon.style.display = "none";
+        dcShowImage(image, imageUrl, this._hass);
+      }
     } else {
       if (image) image.remove();
       fallbackIcon.style.display = "block";
@@ -1717,7 +1724,7 @@ class DeviceCompanionCard extends HTMLElement {
       }
     }
     const consumableFingerprint = JSON.stringify({ entityId, user:this._hass.user?.id, consumables, isTerminal, paused });
-    if (this._lastConsFingerprint !== consumableFingerprint) {
+    if (sessionChanged || this._lastConsFingerprint !== consumableFingerprint) {
       this._lastConsFingerprint = consumableFingerprint;
       this._replacementButtons = new Map();
       this._consumableSections = new Map();
@@ -1764,7 +1771,7 @@ class DeviceCompanionCard extends HTMLElement {
     const accessoriesContainer = shadow.getElementById("accessories-container");
     const accessories = dcCardItems(attrs.accessories_list);
     const accessoryFingerprint = JSON.stringify({ accessories, kind, isTerminal });
-    if (this._lastAccFingerprint !== accessoryFingerprint) {
+    if (sessionChanged || this._lastAccFingerprint !== accessoryFingerprint) {
       this._lastAccFingerprint = accessoryFingerprint;
       accessoriesContainer.className = `accessories-grid ${((isMemorial || isService) && accessories.length > 1) ? "grid-2" : "grid-1"}`;
       accessoriesContainer.innerHTML = "";
@@ -1867,6 +1874,6 @@ if (!window.customCards.some((card) => card.type === "device-companion-card")) {
     type: "device-companion-card",
     name: "HomeAsset Companion 详情卡",
     preview: true,
-    description: "v1.5.3 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
+    description: "v1.5.4 支持只读数据检查、耗材提醒、维修与保修、订阅账单核对。"
   });
 }

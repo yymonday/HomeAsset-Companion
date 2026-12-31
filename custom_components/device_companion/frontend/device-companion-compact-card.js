@@ -1,5 +1,5 @@
 /** HomeAsset Companion: independent glance card, with the original detail card. */
-import "./device-companion-card.js?v=1.5.3";
+import "./device-companion-card.js?v=1.5.4";
 import { dcShowImage, dcImageThumbnail, dcImageEditorSection } from "./device-companion-images.js";
 
 const dcCompactEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -74,7 +74,7 @@ function dcCompactView(state, config = {}) {
   return {valid, unavailable, kind, name, first, second, note, warning,
     status: unavailable ? "不可用" : attrs.status_label || (stopped ? "已停止" : kind === "service" ? "服务中" : "正常"),
     theme: Object.hasOwn(themes,attrs.category) ? themes[attrs.category] : "#C4A484",
-    image: dcImageThumbnail(dcCompactImage(config.image || attrs.entity_picture)),
+    image: dcImageThumbnail(dcCompactImage(config.image || attrs.device_image || attrs.entity_picture)),
     icon: dcCompactIcon(config.icon, icons[kind] || icons.asset)};
 }
 
@@ -216,7 +216,11 @@ class DeviceCompanionCompactCard extends HTMLElement {
     }
     const view = dcCompactView(this._hass.states?.[this.config.entity], this.config);
     const fingerprint = JSON.stringify(view);
-    if (fingerprint === this._fingerprint) return;
+    const sessionChanged = this._photoConnection !== this._hass.connection ||
+      this._photoUser !== this._hass.user?.id;
+    if (fingerprint === this._fingerprint && !sessionChanged) return;
+    this._photoConnection = this._hass.connection;
+    this._photoUser = this._hass.user?.id;
     this._fingerprint = fingerprint;
     this.style.setProperty("--dc-small-theme", view.theme);
     const root = this.shadowRoot;
@@ -227,11 +231,23 @@ class DeviceCompanionCompactCard extends HTMLElement {
     root.querySelector(".name").title = view.name;
     root.querySelector(".status").textContent = view.status;
     const icon = root.querySelector(".icon");
-    icon.innerHTML = `<ha-icon icon="${dcCompactEscape(view.icon)}"></ha-icon>`;
-    if (view.image) {
-      const img = document.createElement("img"); img.alt = ""; dcShowImage(img, view.image, this._hass);
-      img.addEventListener("error", () => img.remove()); icon.appendChild(img);
-      img.style.position = "absolute"; icon.style.position = "relative";
+    if (!this._iconNode) {
+      this._iconNode = document.createElement("ha-icon");
+      icon.appendChild(this._iconNode);
+    }
+    this._iconNode.setAttribute("icon", view.icon);
+    if (sessionChanged || this._photoSource !== view.image) {
+      this._photoSource = view.image;
+      this._photo?.remove();
+      this._photo = null;
+      if (view.image) {
+        const img = this._photo = document.createElement("img");
+        img.alt = "";
+        img.addEventListener("error", () => img.remove());
+        img.style.position = "absolute"; icon.style.position = "relative";
+        icon.appendChild(img);
+        dcShowImage(img, view.image, this._hass);
+      }
     }
     root.querySelector(".metrics").innerHTML = [view.first,view.second].map((item) => `<span class="metric"><small>${dcCompactEscape(item.label)}</small><strong>${dcCompactEscape(item.value)}</strong></span>`).join("");
     root.querySelector(".note").textContent = view.note;

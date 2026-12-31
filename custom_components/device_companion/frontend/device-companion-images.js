@@ -3,11 +3,13 @@ const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&
 const safeImage = value => /^(\/api\/device_companion\/image\/|\/local\/|https?:\/\/)/.test(String(value || "").trim()) ? String(value).trim() : "";
 export const dcImageThumbnail = value => safeImage(value).replace(/((?:\/local\/device_companion|\/api\/device_companion\/image)\/dc_img_[0-9a-f]{32})_display\.webp(?=$|[?#])/, "$1_thumb.webp");
 // Sign only our own exact paths. Never put a signature in state or configuration.
+// Keep the identity through signing, network load, success and failure. A new
+// element (including a page reload) or changed identity requests a fresh URL.
 const pendingImages = new WeakMap();
 export async function dcShowImage(img, value, hass) {
   const previous = pendingImages.get(img);
   if (previous?.value === value && previous?.session === hass?.connection &&
-      previous?.user === hass?.user?.id && img.complete && img.naturalWidth && img.hasAttribute("src")) return;
+      previous?.user === hass?.user?.id) return;
   const request = {value, session:hass?.connection, user:hass?.user?.id};
   pendingImages.set(img, request);
   const match = /^(?:\/local\/device_companion|\/api\/device_companion\/image)\/(dc_img_[0-9a-f]{32}(?:_display|_thumb)?\.(?:webp|png|jpg))(?:[?#].*)?$/.exec(value);
@@ -232,7 +234,11 @@ class DeviceCompanionImageDialog extends HTMLElement {
   render() {
     const n = this.nodes, pending = this.model.pending, current = this.targets?.find(item => item.key === n.target.value);
     const image = pending?.operation === "remove" ? "" : this.blob || (pending?.operation === "set_url" ? this.legacyImage : safeImage(current?.image));
-    n.preview.hidden = !image; n.placeholder.hidden = !!image;
+    const previous = pendingImages.get(n.preview);
+    if (!previous || previous.value !== image || previous.session !== this._hass?.connection ||
+        previous.user !== this._hass?.user?.id) {
+      n.preview.hidden = !image; n.placeholder.hidden = !!image;
+    }
     dcShowImage(n.preview, image, this._hass);
     if (image) { n.preview.alt = pending ? "尚未保存的图片预览" : "当前图片"; } else n.preview.removeAttribute("src");
     n.preview.onerror = () => { n.preview.hidden = true; n.placeholder.hidden = false; this.message("图片预览无法读取。可重新选图；如已选图，请确认格式后再保存。",true); };
